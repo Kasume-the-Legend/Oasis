@@ -23,3 +23,14 @@ Open the Worker address in a browser: you should see `{"ok":true,"name":"oasis-s
   The server stores only the encrypted blob, and a hash of a separate login secret. It never sees a password or a readable save.
 - The account id is derived from username AND password, so the server cannot tell a wrong password from a new account. Use a long, unique password: that, not a lockout, is what protects a save.
 - There is no password reset: a forgotten password means the encrypted save cannot be opened.
+
+## Gundam Breaker Mobile server (same Worker)
+`worker.js` also runs a private server for Gundam Breaker Mobile (personal use). It only answers
+`/network/*`, `/maintenance.json`, `/api/*`, `/dl/*` and `/gbm/log`, keeps its data in its own `gbm_` tables
+(created automatically), and does not touch any Oasis route.
+
+- Patch the game to boot from this Worker: `python tools/gbm/patch_apk.py <game.apk> oasis-save.acoffey412.workers.dev`
+  (needs Java + `uber-apk-signer.jar` next to the script). Uninstall the original game first, then install the patched APK.
+- `https://oasis-save.acoffey412.workers.dev/gbm/log` lists every call the game makes; `!!` marks ones not built yet.
+- `tools/gbm/api_schema.json` has the request/response fields of all 345 game API calls.
+- `tools/gbm/make_sngw.py` converts any song into a game music track with loop points.
