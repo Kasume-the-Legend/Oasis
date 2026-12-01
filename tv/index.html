@@ -594,7 +594,7 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
         // pages everyone may be shown (each viewer's browser loads the page itself); anything else a peer sends is ignored
         const WEB_SHARE = /(^|\.)toonamiaftermath\.com$/i;
         const webShareOk = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && WEB_SHARE.test(x.hostname) && !x.username && !x.password; } catch (e) { return false; } };
-        const isShared = (s) => (s.kind === 'yt' || s.kind === 'vdo' || (s.kind === 'web' && webShareOk(s.url)));
+        const isShared = (s) => (s.kind === 'yt' || s.kind === 'vdo');          // (web pages are never pushed to other people's TVs: they would each load their own copy)
         // what arrives from the network: only shared kinds, every field re-validated, rebuilt from scratch
         function sanitizeShared(m) {
             if (!m || typeof m !== 'object') return null;
@@ -719,9 +719,11 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
             if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { setScreenNote("This browser can't share a tab (phones usually can't). Use Chrome or Edge on a computer."); return; }
             let st; try { st = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: true }); } catch (e) { setScreenNote('Tab sharing was cancelled. Pick the tab and tick "Share tab audio" to send sound too.'); return; }
             if (VS.stream) { vsDrop(); }
+            if (screenState.shared && screenState.shared.kind !== 'vshare') { screenState.shared = null; try { applyScreen(); screenApplyAudio(); } catch (e) { /* tv not ready */ } net.send({ t: 'screenStop' }); }      // clear whatever was on everyone's TV before
             VS.stream = st; VS.el = st; VS.tab = true; VS.name = 'a shared tab'; VS.announced = true; VS.note = '';
             if (!VS.timer) VS.timer = setInterval(vsTick, 2000);
             const vt = st.getVideoTracks()[0]; if (vt) vt.addEventListener('ended', () => { if (VS.stream === st) { vsDrop(); vsOff(); VS.tab = false; sysChat('Tab sharing ended.'); renderScreenPanel(); } });
+            setTimeout(() => { if (VS.stream === st) { const n = VS.sent.size, all = peers.size; sysChat(all ? (n === all ? `Your tab is reaching ${n} of ${all} in the room.` : `Your tab is reaching ${n} of ${all} in the room. The others have no direct connection to you (strict network or VPN), so video cannot reach them.`) : 'Nobody else is in the room yet.'); } }, 6000);
             vsTick(); sysChat(`Sharing your tab with everyone in the room${st.getAudioTracks().length ? '' : ' (no sound: tick "Share tab audio" next time to include it)'}.`);
             renderScreenPanel();
         }
