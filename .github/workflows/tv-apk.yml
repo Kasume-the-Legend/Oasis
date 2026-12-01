@@ -1,0 +1,25 @@
+name: Oasis TV APK
+on:
+  push: { branches: [main], paths: ['android-tv/**', '.github/workflows/tv-apk.yml'] }
+  workflow_dispatch: {}
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: android-tv } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 8.9 }
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - run: gradle --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with: { name: OasisTV-apk, path: android-tv/app/build/outputs/apk/debug/app-debug.apk }
+      - name: Publish as a release so it can be downloaded straight to a phone
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk OasisTV.apk
+          gh release view tv-apk >/dev/null 2>&1 || gh release create tv-apk --title "Oasis TV (Android)" --notes "Latest Oasis TV APK. Install it, allow 'install unknown apps' for your browser when asked." --latest=false
+          gh release upload tv-apk OasisTV.apk --clobber
