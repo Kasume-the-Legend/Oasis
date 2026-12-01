@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Oasis TV</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config = { theme: { extend: { fontFamily: { orbitron: ['Orbitron', 'sans-serif'], sans: ['Nunito', 'Inter', 'sans-serif'] }, colors: { psBlue: '#00439c', psGlow: '#0070d1', psGlass: 'rgba(15, 23, 42, 0.75)' } } } }</script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800&family=Inter:wght@300;400;500;600;700&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; background: #05080f; overflow: hidden; }
+  .glass-panel { background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 8px 32px 0 rgba(0,0,0,.37); }
+  .custom-scrollbar::-webkit-scrollbar { width: 6px; } .custom-scrollbar::-webkit-scrollbar-track { background: rgba(0,0,0,.2); }
+  .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,.2); border-radius: 3px; }
+  .tv-surface:fullscreen, .tv-surface:-webkit-full-screen { background: #000; left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; transform: none !important; }
+  .tv-surface:fullscreen, .tv-surface:fullscreen *, .tv-surface:-webkit-full-screen * { pointer-events: auto !important; }
+  .tv-surface:fullscreen > iframe, .tv-surface:fullscreen > video, .tv-surface:-webkit-full-screen > iframe, .tv-surface:-webkit-full-screen > video { width: 100% !important; height: 100% !important; }
+  .tv-surface > iframe, .tv-surface > video { width: 1280px; height: 720px; border: 0; background: #000; }
+  #tv-stage { position: fixed; left: 0; right: 0; top: 46px; bottom: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, #0b1426, #05080f 70%); }
+  #screen-panel { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 40; }
+  #chat-panel { position: fixed; left: .75rem; bottom: .75rem; width: min(22rem, 90vw); z-index: 30; background: rgba(8,12,20,.72); border: 1px solid rgba(255,255,255,.1); border-radius: 10px; }
+  #chat-feed { max-height: 9rem; overflow-y: auto; padding: 5px 8px; font-size: 11px; line-height: 1.35; } .chat-line { word-break: break-word; color: #f1f5f9; } .chat-name { font-weight: 700; }
+  #chat-form input { width: 100%; background: transparent; border-top: 1px solid rgba(255,255,255,.1); padding: 5px 8px; font-size: 11px; color: #fff; outline: none; }
+  #topbar { position: fixed; top: 0; left: 0; right: 0; height: 46px; z-index: 50; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: rgba(5,8,15,.92); border-bottom: 1px solid rgba(255,255,255,.1); font-size: 12px; color: #e5ecff; }
+  #topbar button { background: rgba(255,255,255,.1); border-radius: 8px; padding: 6px 10px; font-weight: 700; font-size: 12px; white-space: nowrap; } #topbar button:hover { background: rgba(255,255,255,.2); }
+  #rg-pane { position: fixed; inset: 0; z-index: 9500; display: none; flex-direction: column; background: #0a0e1c; }
+  #lobby { position: fixed; inset: 0; z-index: 9000; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 30%, #0e1c3a, #05080f 70%); }
+  #lobby.hidden { display: none; }
+  .hidden { display: none !important; }
+  @media (max-width: 640px) { #people { display: none; } }
+</style>
+</head>
+<body class="font-sans antialiased text-white">
+<div id="topbar">
+  <b class="font-orbitron text-sm" style="color:#7dd3fc"><i class="fa-solid fa-tv"></i> OASIS TV</b>
+  <span style="opacity:.6">room</span> <b id="room-code" style="letter-spacing:.12em">-</b>
+  <button id="btn-copy" type="button" title="Copy the invite link"><i class="fa-solid fa-link"></i> Invite</button>
+  <span id="net-dot" style="width:9px;height:9px;border-radius:50%;background:#f87171;display:inline-block"></span><span id="net-txt" style="opacity:.8">offline</span>
+  <span id="people" style="opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0"></span>
+  <span style="flex:1"></span>
+  <button id="btn-remote" type="button"><i class="fa-solid fa-sliders"></i> Remote (R)</button>
+  <button id="btn-rg" type="button">🎁 Retro-Gift</button>
+  <button id="btn-full" type="button"><i class="fa-solid fa-maximize"></i></button>
+</div>
+<div id="tv-stage"></div>
+<div id="chat-panel"><div id="chat-feed" class="custom-scrollbar"></div><form id="chat-form" autocomplete="off"><input id="chat-input" type="text" placeholder="Say something…" maxlength="300"></form></div>
+<div id="rg-pane"><div style="flex:none;display:flex;align-items:center;gap:10px;padding:6px 12px;background:rgba(10,14,28,.96);border-bottom:1px solid rgba(255,255,255,.14);color:#e9eefb;font:600 14px system-ui,sans-serif"><span style="font-size:18px">🎁</span> Retro-Gift <span style="opacity:.6;font-weight:400;font-size:12px">&middot; friends are the people in this room</span><span style="flex:1"></span><button id="rg-x" type="button" style="background:rgba(255,255,255,.12);color:#fff;border:0;border-radius:8px;padding:5px 12px;cursor:pointer">Close</button></div></div>
+<div id="lobby">
+  <div class="glass-panel rounded-2xl p-6" style="width:min(92vw,26rem)">
+    <h1 class="font-orbitron text-xl font-bold mb-1" style="color:#7dd3fc"><i class="fa-solid fa-tv"></i> OASIS TV</h1>
+    <p class="text-xs text-gray-300 mb-4">Watch together, stream your videos, and play retro games with up to 4 players. Rooms are private and encrypted with the room code; no game files are stored anywhere.</p>
+    <label class="text-[11px] text-gray-400">Your name</label>
+    <input id="name-input" type="text" maxlength="16" class="w-full bg-white/10 border border-white/10 rounded-lg px-3 py-2 text-sm mb-3 text-white" autocomplete="off">
+    <button id="lobby-create" type="button" class="w-full bg-psGlow hover:bg-blue-600 rounded-lg py-2 text-sm font-bold mb-3">Create a room</button>
+    <div class="flex gap-2"><input id="code-input" type="text" maxlength="12" placeholder="Room code" class="flex-1 min-w-0 bg-white/10 border border-white/10 rounded-lg px-3 py-2 text-sm text-white uppercase tracking-widest" autocomplete="off"><button id="lobby-join" type="button" class="px-4 bg-white/10 hover:bg-white/20 rounded-lg text-sm font-bold">Join</button></div>
+  </div>
+</div>
+<span id="screen-hint" class="hidden"></span><button id="tv-pill" class="hidden"></button><button id="tv-theater-x" class="hidden"></button><button id="tv-theater" class="hidden"></button>
+%%PANEL%%
+<script type="text/plain" id="p2p-lib">%%P2P%%</script>
+<script type="text/plain" id="rg-src">%%RG%%</script>
+<script>
+%%JS%%
+</script>
+</body>
+</html>
