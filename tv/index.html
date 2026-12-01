@@ -594,17 +594,38 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
         // pages everyone may be shown (each viewer's browser loads the page itself); anything else a peer sends is ignored
         const WEB_SHARE = /(^|\.)toonamiaftermath\.com$/i;
         const webShareOk = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && WEB_SHARE.test(x.hostname) && !x.username && !x.password; } catch (e) { return false; } };
-        const isShared = (s) => (s.kind === 'yt' || s.kind === 'vdo');          // (web pages are never pushed to other people's TVs: they would each load their own copy)
+        // Toonami Aftermath's live channels: everyone in the room tunes their own TV to the same channel, so they all see the same broadcast (and switch together)
+        const TAM_CH = { est: 'Toonami Aftermath East', pst: 'Toonami Aftermath West', movies: 'Toonami Aftermath Movies', 'snick-est': 'Snickelodeon East', 'snick-pst': 'Snickelodeon West', mtv97: 'MTV97', radio: 'Toonami Aftermath Radio' };
+        const IN_APP = /OasisTV\//.test(navigator.userAgent);
+        const tamUrl = (ch) => IN_APP ? `https://oasis.proxy/h/api.toonamiaftermath.com:3000/${ch}/playlist.m3u8?useHttps=true` : `https://api.toonamiaftermath.com:3000/${ch}/playlist.m3u8?useHttps=true`;
+        let hlsLib = null;
+        function loadHls() { return hlsLib || (hlsLib = new Promise((res, rej) => { if (window.Hls) { res(window.Hls); return; } const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js'; sc.onload = () => res(window.Hls); sc.onerror = () => { hlsLib = null; rej(new Error('player failed to load')); }; document.head.appendChild(sc); })); }
+        async function tamAttach(v, ch) {
+            const fail = () => { if (screenFrame !== v) return; setScreenNote(IN_APP ? `${TAM_CH[ch]} isn't answering right now. Try another channel, or try again in a minute.` : `${TAM_CH[ch]} can't play in a web browser (the channel only streams to apps). Open the Oasis TV Android app to watch along, or open toonamiaftermath.com yourself.`); };
+            try {
+                const Hls = await loadHls(); if (screenFrame !== v) return;
+                if (Hls && Hls.isSupported()) {
+                    const h = new Hls({ liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 6, maxLiveSyncPlaybackRate: 1.1, lowLatencyMode: false });
+                    v.__hls = h; let tries = 0;
+                    h.on(Hls.Events.ERROR, (e, d) => { if (!d.fatal) return; if (d.type === Hls.ErrorTypes.NETWORK_ERROR && tries++ < 3) { setTimeout(() => { try { h.startLoad(); } catch (x) { /* gone */ } }, 1500); return; } if (d.type === Hls.ErrorTypes.MEDIA_ERROR && tries++ < 3) { h.recoverMediaError(); return; } h.destroy(); v.__hls = null; fail(); });
+                    h.loadSource(tamUrl(ch)); h.attachMedia(v);
+                } else if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = tamUrl(ch); v.addEventListener('error', fail, { once: true }); }
+                else fail();
+            } catch (e) { fail(); }
+        }
+        function tamTune(ch) { if (!TAM_CH[ch]) return; showSource({ kind: 'tam', ch }); setScreenNote(`Everyone in the room is now on ${TAM_CH[ch]}. Pick another channel to switch everyone.`); }
+        const isShared = (s) => (s.kind === 'yt' || s.kind === 'vdo' || s.kind === 'tam');          // (web pages are never pushed to other people's TVs: they would each load their own copy)
         // what arrives from the network: only shared kinds, every field re-validated, rebuilt from scratch
         function sanitizeShared(m) {
             if (!m || typeof m !== 'object') return null;
             const kind = m.kind === undefined ? 'yt' : m.kind;
             if (kind === 'yt') return typeof m.id === 'string' && YT_ID.test(m.id) ? { kind, id: m.id, start: Number.isFinite(m.start) ? clamp(m.start, 0, 86400) : 0 } : null;
             if (kind === 'vdo') return sanitizeVdo(m);
+            if (kind === 'tam') return typeof m.ch === 'string' && Object.prototype.hasOwnProperty.call(TAM_CH, m.ch) ? { kind, ch: m.ch } : null;
             if (kind === 'web') return typeof m.url === 'string' && m.url.length < 300 && webShareOk(m.url) ? { kind, url: new URL(m.url).href } : null;
             return null;
         }
-        const wireOf = (s) => (s.kind === 'game' ? null : s.kind === 'web' ? { kind: 'web', url: s.url } : s.kind === 'yt' ? { kind: 'yt', id: s.id, start: Math.floor(screenOffsetNow(s)), tn: tvTent() ? String(TN.inst) : undefined } : { kind: 'vdo', view: s.view, room: s.room, password: s.password, scene: s.scene, tn: tvTent() ? String(TN.inst) : undefined });
+        const wireOf = (s) => (s.kind === 'game' ? null : s.kind === 'tam' ? { kind: 'tam', ch: s.ch } : s.kind === 'web' ? { kind: 'web', url: s.url } : s.kind === 'yt' ? { kind: 'yt', id: s.id, start: Math.floor(screenOffsetNow(s)), tn: tvTent() ? String(TN.inst) : undefined } : { kind: 'vdo', view: s.view, room: s.room, password: s.password, scene: s.scene, tn: tvTent() ? String(TN.inst) : undefined });
         const screenOffsetNow = (s) => (s.start || 0) + (Date.now() - s.at) / 1000;
         // The id is validated against a strict pattern before it ever reaches a URL.
         function ytEmbedUrl(id, start) {
@@ -627,6 +648,7 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
             if (s.kind === 'vdo') return 'vdo.ninja \u00b7 ' + (s.view ? 'view ' + s.view : 'room ' + s.room + (s.scene !== null ? ' (scene)' : ''));
             if (s.kind === 'game') return 'Retro game \u00b7 ' + s.name + ' (' + (EMU_SYS[s.sys] || '') + ')';
             if (s.kind === 'vshare') return 'Video \u00b7 ' + s.name;
+            if (s.kind === 'tam') return 'Live channel \u00b7 ' + (TAM_CH[s.ch] || s.ch);
             if (s.kind === 'file') return s.name + (screenState.queue.length > 1 ? `  (${screenState.qi + 1} of ${screenState.queue.length})` : '');
             try { return (s.kind === 'video' ? 'Video \u00b7 ' : 'Web page \u00b7 ') + new URL(s.url).host; } catch (e) { return s.url; }
         }
@@ -650,6 +672,7 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
         function disposeFrame() {
             if (!screenFrame) return;
             if (screenFrame === VS.el) vsDrop();
+            if (screenFrame.__hls) { try { screenFrame.__hls.destroy(); } catch (e) { /* gone */ } screenFrame.__hls = null; }
             if (screenFrame.tagName === 'VIDEO') { screenFrame.pause(); screenFrame.srcObject = null; screenFrame.removeAttribute('src'); screenFrame.load(); } else screenFrame.src = 'about:blank';
             screenFrame.remove();
             screenFrame = null;
@@ -769,6 +792,13 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
                 v.autoplay = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.muted = screenState.muted; v.volume = clamp(screenState.volume / 100, 0, 1);
                 v.style.cssText = 'width:1280px;height:720px;display:block;background:#000;object-fit:contain;';
                 const st = VS.streams.get(src.host); if (st) v.srcObject = st;
+                return v;
+            }
+            if (src.kind === 'tam') {
+                const v = document.createElement('video');
+                v.autoplay = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.muted = screenState.muted; v.volume = clamp(screenState.volume / 100, 0, 1);
+                v.style.cssText = 'width:1280px;height:720px;display:block;background:#000;object-fit:contain;';
+                setTimeout(() => tamAttach(v, src.ch), 0);
                 return v;
             }
             if (src.kind === 'video' || src.kind === 'file') {
@@ -1020,7 +1050,7 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
             tvTick();
         }
         // ---- bookmarks for the TV browser (saved on this device) ----
-        const TV_MARK_DEFAULTS = [{ label: 'Toonami Aftermath', raw: 'https://www.toonamiaftermath.com/', fixed: 1, share: 1 }];
+        const TV_MARK_DEFAULTS = [['est', 'Toonami East'], ['pst', 'Toonami West'], ['movies', 'Toonami Movies'], ['snick-est', 'Snick East'], ['mtv97', 'MTV97']].map(([ch, label]) => ({ label: '\ud83d\udcfa ' + label, raw: 'tam:' + ch, fixed: 1, tam: ch }));
         const tvMarks = () => { try { const a = JSON.parse(localStorage.getItem('psHomeTvMarks') || '[]'); return Array.isArray(a) ? a.filter((m) => m && typeof m.raw === 'string' && typeof m.label === 'string').slice(0, 12) : []; } catch (e) { return []; } };
         const tvMarksSave = (a) => { try { localStorage.setItem('psHomeTvMarks', JSON.stringify(a.slice(0, 12))); } catch (e) { /* storage unavailable */ } };
         const tvCurrentUrl = () => { const src = activeSrc(); if (src && src.kind === 'web') return src.url; if (src && src.kind === 'yt') return 'https://www.youtube.com/watch?v=' + src.id; if (src && src.kind === 'video') return src.url; return ''; };
@@ -1032,7 +1062,7 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
         }
         function renderTvMarks() {
             const box = $('tv-marks'); if (!box) return;
-            const mk = (m, del) => { try { if (del && ytIsIdLabel(m.label) || del && /video$/.test(m.label) && /youtu/.test(m.raw)) { const ps = parseSource(m.raw); if (ps && ps.kind === 'yt') { const t = ytTitle(ps.id); if (t) m = { ...m, label: t.slice(0, 40) }; else ytFetch(ps.id, null, () => { try { renderTvMarks(); } catch (e) { /* ok */ } }); } } } catch (e) { /* ok */ } const w = document.createElement('span'); w.className = 'inline-flex items-center rounded-md bg-white/10 hover:bg-white/15 overflow-hidden'; const b = document.createElement('button'); b.type = 'button'; b.textContent = m.label; b.title = m.raw; b.className = 'px-2 py-1 text-[11px] text-gray-100 truncate max-w-[10rem]'; b.addEventListener('click', () => { if (m.share) { watchTogether(m.raw); return; } $('screen-url').value = m.raw; playScreenFromInput(); }); w.appendChild(b); if (del) { const x = document.createElement('button'); x.type = 'button'; x.textContent = '\u00d7'; x.title = 'Remove bookmark'; x.className = 'px-1.5 py-1 text-[12px] text-gray-400 hover:text-rose-300'; x.addEventListener('click', () => { tvMarksSave(tvMarks().filter((q) => q.raw !== m.raw)); renderTvMarks(); }); w.appendChild(x); } return w; };
+            const mk = (m, del) => { try { if (del && ytIsIdLabel(m.label) || del && /video$/.test(m.label) && /youtu/.test(m.raw)) { const ps = parseSource(m.raw); if (ps && ps.kind === 'yt') { const t = ytTitle(ps.id); if (t) m = { ...m, label: t.slice(0, 40) }; else ytFetch(ps.id, null, () => { try { renderTvMarks(); } catch (e) { /* ok */ } }); } } } catch (e) { /* ok */ } const w = document.createElement('span'); w.className = 'inline-flex items-center rounded-md bg-white/10 hover:bg-white/15 overflow-hidden'; const b = document.createElement('button'); b.type = 'button'; b.textContent = m.label; b.title = m.raw; b.className = 'px-2 py-1 text-[11px] text-gray-100 truncate max-w-[10rem]'; b.addEventListener('click', () => { if (m.tam) { tamTune(m.tam); return; } if (m.share) { watchTogether(m.raw); return; } $('screen-url').value = m.raw; playScreenFromInput(); }); w.appendChild(b); if (del) { const x = document.createElement('button'); x.type = 'button'; x.textContent = '\u00d7'; x.title = 'Remove bookmark'; x.className = 'px-1.5 py-1 text-[12px] text-gray-400 hover:text-rose-300'; x.addEventListener('click', () => { tvMarksSave(tvMarks().filter((q) => q.raw !== m.raw)); renderTvMarks(); }); w.appendChild(x); } return w; };
             box.replaceChildren(...TV_MARK_DEFAULTS.map((m) => mk(m, false)), ...tvMarks().map((m) => mk(m, true)));
         }
         function tvMarkAdd() {

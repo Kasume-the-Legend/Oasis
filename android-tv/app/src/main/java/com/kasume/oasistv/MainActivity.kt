@@ -12,6 +12,9 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.*
 import android.widget.FrameLayout
+import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
@@ -61,6 +64,12 @@ class MainActivity : Activity() {
                     return true
                 }
                 return false
+            }
+            // Live channels (Toonami Aftermath) only stream over plain http without browser permission headers,
+            // so the page asks https://oasis.proxy/... and the app fetches the stream itself.
+            override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {
+                if (r.url.host != "oasis.proxy") return null
+                return try { TamProxy.serve(r) } catch (e: Exception) { TamProxy.err(502, "proxy error") }
             }
             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
                 if (r.isForMainFrame) v.loadData(offlinePage(), "text/html", "utf-8")
@@ -151,4 +160,59 @@ class MainActivity : Activity() {
     override fun onPause() { super.onPause(); web.onPause() }
     override fun onResume() { super.onResume(); web.onResume() }
     override fun onDestroy() { web.destroy(); super.onDestroy() }
+}
+
+object TamProxy {
+    private const val BASE = "https://oasis.proxy/"
+    private val CORS = mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-cache")
+
+    fun err(code: Int, msg: String) = WebResourceResponse("text/plain", "utf-8", code, "Error", CORS, ByteArrayInputStream(msg.toByteArray()))
+
+    // /h/<host[:port]>/<path>  = http,   /s/<host[:port]>/<path> = https
+    private fun upstream(u: Uri): String? {
+        val seg = u.encodedPath ?: return null
+        val m = Regex("^/([hs])/([^/]+)(/.*)$").find(seg) ?: return null
+        val host = m.groupValues[2].substringBefore(':')
+        if (!(host == "toonamiaftermath.com" || host.endsWith(".toonamiaftermath.com"))) return null   // only the channel's own servers
+        val scheme = if (m.groupValues[1] == "s") "https" else "http"
+        return scheme + "://" + m.groupValues[2] + m.groupValues[3] + (u.encodedQuery?.let { "?" + it } ?: "")
+    }
+
+    fun proxify(abs: URL): String = BASE + (if (abs.protocol == "https") "s/" else "h/") + abs.host + (if (abs.port > 0) ":" + abs.port else "") + abs.file
+
+    fun serve(r: WebResourceRequest): WebResourceResponse {
+        if (r.method != "GET") return WebResourceResponse("text/plain", "utf-8", 204, "No Content", CORS + mapOf("Access-Control-Allow-Headers" to "*", "Access-Control-Allow-Methods" to "GET"), ByteArrayInputStream(ByteArray(0)))
+        var url = upstream(r.url) ?: return err(403, "not allowed")
+        var conn: HttpURLConnection? = null
+        for (hop in 0 until 6) {                                   // follow redirects ourselves (http -> https redirects are not followed automatically)
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.instanceFollowRedirects = false; c.connectTimeout = 10000; c.readTimeout = 20000
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) OasisTV/1.0")
+            r.requestHeaders["Range"]?.let { c.setRequestProperty("Range", it) }
+            val code = c.responseCode
+            if (code in 300..399) { val loc = c.getHeaderField("Location") ?: break; url = URL(URL(url), loc).toString(); c.disconnect(); continue }
+            conn = c; break
+        }
+        val c = conn ?: return err(502, "too many redirects")
+        val code = c.responseCode
+        val type = (c.contentType ?: "").lowercase()
+        val isPlaylist = url.substringBefore('?').endsWith(".m3u8") || type.contains("mpegurl")
+        if (code >= 400) { c.disconnect(); return err(code, "upstream $code") }
+        if (isPlaylist) {
+            val base = URL(url)
+            val text = c.inputStream.bufferedReader().use { it.readText() }
+            c.disconnect()
+            val out = text.lines().joinToString("\n") { line ->
+                val t = line.trim()
+                when {
+                    t.isEmpty() -> line
+                    t.startsWith("#") -> Regex("URI=\"([^\"]+)\"").replace(line) { mr -> "URI=\"" + proxify(URL(base, mr.groupValues[1])) + "\"" }
+                    else -> proxify(URL(base, t))
+                }
+            }
+            return WebResourceResponse("application/vnd.apple.mpegurl", "utf-8", 200, "OK", CORS, ByteArrayInputStream(out.toByteArray()))
+        }
+        val mime = when { type.isNotEmpty() -> type.substringBefore(';'); url.contains(".ts") -> "video/mp2t"; url.contains(".aac") -> "audio/aac"; else -> "application/octet-stream" }
+        return WebResourceResponse(mime, null, if (code == 206) 206 else 200, if (code == 206) "Partial Content" else "OK", CORS, c.inputStream)
+    }
 }
