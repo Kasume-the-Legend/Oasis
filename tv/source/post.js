@@ -21,7 +21,7 @@ function setupScreenLayer(stage) {
 function addPeer(id, name) { const p = { id, name, last: Date.now() }; peers.set(id, p); renderPlayers(); return p; }
 function removePeer(id, announce = true) {
   const p = peers.get(id); if (!p) return;
-  peers.delete(id); emuPeerGone(id); vsPeerGone(id);
+  peers.delete(id); emuPeerGone(id); vsPeerGone(id); rbPeerGone(id);
   if (announce) sysChat(p.name + ' left the room.');
   renderPlayers(); rgSync();
 }
@@ -61,6 +61,7 @@ function onNetMessage(m) {
     case 'emujoin': emuOnJoin(from, m); break;
     case 'emuleave': emuOnLeave(from); break;
     case 'emuin': emuOnInput(from, m); break;
+    case 'rb': if (known) rbOnMsg(from, m); break;
     case 'rgm': { if (!known) return; try { net.send({ t: 'rgack', to: from, id: String(m.id || '') }); } catch (e) { /* offline */ } rgToFrame({ t: 'msg', from: rgNameOf(known), body: String(m.body || '') }); break; }
     case 'rgack': { const r = RG.ack.get(m.id); if (r) { RG.ack.delete(m.id); r(1); } break; }
     case 'bye': removePeer(from); break;
@@ -81,7 +82,8 @@ function netStatus(st) {
   txt.textContent = st.mode === 'connecting' ? 'connecting…' : n > 0 ? n + ' connected' : st.mode === 'tabs' ? 'this browser only' : st.mode === 'offline' ? 'offline' : 'waiting for friends';
   $('net-txt').title = st.note || '';
 }
-function joinRoom(code) {
+async function joinRoom(code) {
+  try { await loadP2P(); } catch (e) { /* offline: tabs only */ }      // the player's id is final once the network library has loaded; announce only after that
   leaveRoom();
   me.name = ($('name-input').value.trim() || me.name).replace(/[^\w .-]/g, '').slice(0, 16) || me.name;
   try { localStorage.setItem('psHomeName', me.name); } catch (e) { /* storage */ }
@@ -139,7 +141,7 @@ function rgEnsure() {
   fr.srcdoc = new TextDecoder().decode(Uint8Array.from(atob($('rg-src').textContent.trim()), (c) => c.charCodeAt(0)));
   window.addEventListener('message', (e) => {
     if (!RG.fr || e.source !== RG.fr.contentWindow || !e.data || e.data.rg !== 1) return; const d = e.data;
-    if (d.t === 'ready') { RG.ready = true; rgToFrame({ t: 'init', name: rgName(me.name), friends: rgFriends() }); for (const o of RG.q.splice(0)) rgToFrame(o); }
+    if (d.t === 'ready') { RG.ready = true; rgToFrame({ t: 'init', name: rgName(me.name), friends: rgFriends(), ice: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }, ...((NET.turn || []).slice(0, 4))] }); for (const o of RG.q.splice(0)) rgToFrame(o); }
     else if (d.t === 'who') rgSync();
     else if (d.t === 'msg') rgSend(String(d.to || ''), String(d.id || ''), String(d.body || '').slice(0, 1.5e6));
     else if (d.t === 'notify') sysChat(String(d.msg || '').slice(0, 200));
@@ -148,7 +150,7 @@ function rgEnsure() {
 async function rgSend(handle, id, body) {
   const fin = (n) => rgToFrame({ t: 'ack', id, n });
   rgFriends(); const p = [...peers.values()].find((x) => (x.rg || '').toLowerCase() === handle.toLowerCase());
-  if (!p || !net || !net.route.has(p.id) && net.mode !== 'tabs') { fin(0); return; }
+  if (!p || !net || !(net.route.has(p.id) || net.mode === 'tabs' || (net.bcSeen && net.bcSeen.has(p.id)))) { fin(0); return; }
   const got = new Promise((res) => { RG.ack.set(id, res); setTimeout(() => { if (RG.ack.delete(id)) res(0); }, 9000); });
   net.send({ t: 'rgm', to: p.id, id, body }); fin(await got);
 }
@@ -176,7 +178,7 @@ function wire() {
   $('tv-seek').addEventListener('input', (e) => tvSeek((+e.target.value || 0) / 1000));
   document.addEventListener('fullscreenchange', onTvFullscreenChange); document.addEventListener('webkitfullscreenchange', onTvFullscreenChange);
   { let v = NaN; try { v = parseInt(localStorage.getItem('psHomeScreenVol'), 10); } catch (err) { /* storage */ } if (Number.isFinite(v)) screenState.volume = clamp(v, 0, 100); }
-  setupEmu();
+  setupEmu(); setupRb();
   $('btn-remote').addEventListener('click', toggleScreenPanel);
   $('btn-rg').addEventListener('click', rgOpen); $('rg-x').addEventListener('click', rgClose);
   $('btn-full').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); });

@@ -17,3 +17,8 @@ Tailwind (CDN), Font Awesome, fonts, and the EmulatorJS data files (cdn.emulator
 
 ## Source
 `source/build.py` rebuilds `index.html` from the Oasis code (`pre.js` + extracted TV code + `post.js`).
+
+## Rollback versus (new)
+Open the TV panel (R) and use **Rollback versus** under Retro games. Both players load the *same* game file they own (checked by hash), the host's save state is sent over, and from then on only controller presses travel. Each side runs the game locally and rewinds a few frames when a late press arrives. NES is tested end to end; SNES, Genesis, Master System, Game Boy and GBA use the same method but are untested, and the game warns you if the two sides ever drift apart. Sound is off by default (experimental). Two players for now.
+
+Fixes in this build: friends no longer appear twice, Retro-Gift gift messages now arrive, and gift transfers use the room's relay servers when a direct connection is not possible.
