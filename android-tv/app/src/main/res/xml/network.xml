@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <!-- the live channels only stream over plain http; allow it for their servers and nothing else -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">toonamiaftermath.com</domain>
+    </domain-config>
+</network-security-config>

@@ -597,23 +597,42 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
         // Toonami Aftermath's live channels: everyone in the room tunes their own TV to the same channel, so they all see the same broadcast (and switch together)
         const TAM_CH = { est: 'Toonami Aftermath East', pst: 'Toonami Aftermath West', movies: 'Toonami Aftermath Movies', 'snick-est': 'Snickelodeon East', 'snick-pst': 'Snickelodeon West', mtv97: 'MTV97', radio: 'Toonami Aftermath Radio' };
         const IN_APP = /OasisTV\//.test(navigator.userAgent);
-        const tamUrl = (ch) => IN_APP ? `https://oasis.proxy/h/api.toonamiaftermath.com:3000/${ch}/playlist.m3u8?useHttps=true` : `https://api.toonamiaftermath.com:3000/${ch}/playlist.m3u8?useHttps=true`;
+        // each channel has a few addresses; the first that answers wins (in the app every address goes through its built-in proxy)
+        const TAM_ALT = { est: 'https://asp1.toonamiaftermath.com/livehttporigin/est/xGljs0-hK0nSt-playlist.m3u8', movies: 'https://asp6.toonamiaftermath.com/livehttporigin/movies/xGljs0-PPFNSt-playlist.m3u8', radio: 'https://asp6.toonamiaftermath.com/livehttporigin/radio/xGljs0-TaFXce-playlist.m3u8' };
+        const tamProxy = (u) => { const x = new URL(u); return 'https://oasis.proxy/' + (x.protocol === 'https:' ? 's/' : 'h/') + x.host + x.pathname + x.search; };
+        const tamUrls = (ch) => { const l = [`http://api.toonamiaftermath.com:3000/${ch}/playlist.m3u8?useHttps=true`, `http://api.toonamiaftermath.com:3000/${ch}/playlist.m3u8`]; if (TAM_ALT[ch]) l.push(TAM_ALT[ch]); return IN_APP ? l.map(tamProxy) : l.filter((u) => u.startsWith('https:')); };
         let hlsLib = null;
         function loadHls() { return hlsLib || (hlsLib = new Promise((res, rej) => { if (window.Hls) { res(window.Hls); return; } const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js'; sc.onload = () => res(window.Hls); sc.onerror = () => { hlsLib = null; rej(new Error('player failed to load')); }; document.head.appendChild(sc); })); }
         async function tamAttach(v, ch) {
-            const fail = () => { if (screenFrame !== v) return; setScreenNote(IN_APP ? `${TAM_CH[ch]} isn't answering right now. Try another channel, or try again in a minute.` : `${TAM_CH[ch]} can't play in a web browser (the channel only streams to apps). Open the Oasis TV Android app to watch along, or open toonamiaftermath.com yourself.`); };
-            try {
-                const Hls = await loadHls(); if (screenFrame !== v) return;
-                if (Hls && Hls.isSupported()) {
-                    const h = new Hls({ liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 6, maxLiveSyncPlaybackRate: 1.1, lowLatencyMode: false });
-                    v.__hls = h; let tries = 0;
-                    h.on(Hls.Events.ERROR, (e, d) => { if (!d.fatal) return; if (d.type === Hls.ErrorTypes.NETWORK_ERROR && tries++ < 3) { setTimeout(() => { try { h.startLoad(); } catch (x) { /* gone */ } }, 1500); return; } if (d.type === Hls.ErrorTypes.MEDIA_ERROR && tries++ < 3) { h.recoverMediaError(); return; } h.destroy(); v.__hls = null; fail(); });
-                    h.loadSource(tamUrl(ch)); h.attachMedia(v);
-                } else if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = tamUrl(ch); v.addEventListener('error', fail, { once: true }); }
-                else fail();
-            } catch (e) { fail(); }
+            const why = [];
+            const fail = () => { if (screenFrame !== v) return; const d = why.length ? ' (' + why.slice(-2).join('; ') + ')' : '';
+                setScreenNote(IN_APP ? `${TAM_CH[ch]} isn't answering right now${d}. Try another channel, or try again in a minute.` : `${TAM_CH[ch]} can't play in a web browser (the channel only streams to apps)${d}. Open the Oasis TV Android app to watch along.`); };
+            let Hls; try { Hls = await loadHls(); } catch (e) { why.push('player did not load'); fail(); return; }
+            if (screenFrame !== v) return;
+            const urls = tamUrls(ch);
+            if (!urls.length) { fail(); return; }
+            if (!(Hls && Hls.isSupported())) { if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = urls[0]; v.addEventListener('error', () => { why.push('video error'); fail(); }, { once: true }); } else { why.push('no video support'); fail(); } return; }
+            setScreenNote(`Tuning to ${TAM_CH[ch]}...`);
+            for (const url of urls) {
+                if (screenFrame !== v) return;
+                const ok = await new Promise((res) => {
+                    const h = new Hls({ liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 6, maxLiveSyncPlaybackRate: 1.1, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 2, fragLoadingMaxRetry: 3 });
+                    let settled = false; const done = (r) => { if (settled) return; settled = true; clearTimeout(t); res(r); };
+                    const t = setTimeout(() => { why.push('timed out'); h.destroy(); done(false); }, 15000);
+                    h.on(Hls.Events.FRAG_BUFFERED, () => done(true));
+                    h.on(Hls.Events.ERROR, (e, d) => {
+                        if (!d.fatal) return;
+                        if (!settled) { why.push((d.details || 'error') + (d.response && d.response.code ? ' ' + d.response.code : '')); h.destroy(); done(false); return; }
+                        if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { try { h.recoverMediaError(); } catch (x) { /* gone */ } } else setTimeout(() => { try { h.startLoad(); } catch (x) { /* gone */ } }, 2000);
+                    });
+                    v.__hls = h; h.loadSource(url); h.attachMedia(v);
+                });
+                if (ok) { if (screenFrame === v) { setScreenNote(`Everyone in the room is on ${TAM_CH[ch]}. Pick another channel to switch everyone.`); v.play().catch(() => { v.muted = true; screenState.muted = true; v.play().catch(() => {}); renderScreenPanel(); }); } return; }
+                v.__hls = null;
+            }
+            fail();
         }
-        function tamTune(ch) { if (!TAM_CH[ch]) return; showSource({ kind: 'tam', ch }); setScreenNote(`Everyone in the room is now on ${TAM_CH[ch]}. Pick another channel to switch everyone.`); }
+        function tamTune(ch) { if (!TAM_CH[ch]) return; showSource({ kind: 'tam', ch }); }
         const isShared = (s) => (s.kind === 'yt' || s.kind === 'vdo' || s.kind === 'tam');          // (web pages are never pushed to other people's TVs: they would each load their own copy)
         // what arrives from the network: only shared kinds, every field re-validated, rebuilt from scratch
         function sanitizeShared(m) {

@@ -9,7 +9,7 @@
         android:label="Oasis TV"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network"
         android:hardwareAccelerated="true"
         android:theme="@style/Theme.OasisTV">
         <activity
