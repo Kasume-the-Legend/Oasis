@@ -606,7 +606,12 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
         async function tamAttach(v, ch) {
             const why = [];
             const fail = () => { if (screenFrame !== v) return; const d = why.length ? ' (' + why.slice(-2).join('; ') + ')' : '';
-                setScreenNote(IN_APP ? `${TAM_CH[ch]} isn't answering right now${d}. Try another channel, or try again in a minute.` : `${TAM_CH[ch]} can't play in a web browser (the channel only streams to apps)${d}. Open the Oasis TV Android app to watch along.`); };
+                if (IN_APP) { setScreenNote(`${TAM_CH[ch]} isn't answering right now${d}. Try another channel, or try again in a minute.`); return; }
+                // a web browser can't load these channels: show the channel's own website instead of a black screen
+                const f = document.createElement('iframe'); f.setAttribute('allow', 'autoplay; fullscreen; encrypted-media'); f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+                f.style.cssText = 'width:1280px;height:720px;border:0;display:block;background:#000;'; f.src = 'https://www.toonamiaftermath.com/';
+                if (v.parentNode) { v.parentNode.replaceChild(f, v); if (v.__hls) { try { v.__hls.destroy(); } catch (x) { /* gone */ } } screenFrame = f; }
+                setScreenNote(`Web browsers can't play the live channels directly${d}, so this is the Toonami Aftermath website (pick the channel on it yourself). To watch in sync with the room, use the Oasis TV Android app.`); };
             let Hls; try { Hls = await loadHls(); } catch (e) { why.push('player did not load'); fail(); return; }
             if (screenFrame !== v) return;
             const urls = tamUrls(ch);
