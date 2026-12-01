@@ -163,7 +163,7 @@ function toggleScreenPanel() { if (screenPanelOpen()) closeScreenPanel(); else o
 function wire() {
   $('screen-close').addEventListener('click', closeScreenPanel);
   $('screen-play').addEventListener('click', playScreenFromInput);
-  $('tv-mark-add').addEventListener('click', tvMarkAdd); $('tv-popout').addEventListener('click', tvPopout); $('tv-reload').addEventListener('click', tvReload);
+  $('tv-mark-add').addEventListener('click', tvMarkAdd); $('tv-popout').addEventListener('click', tvPopout); $('tv-sharetab').addEventListener('click', vsShareTab); $('tv-reload').addEventListener('click', tvReload);
   $('screen-url').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); playScreenFromInput(); } });
   $('screen-url').addEventListener('paste', () => setTimeout(() => { if ($('screen-url').value.trim()) playScreenFromInput(); }, 0));
   $('screen-stop').addEventListener('click', () => stopTv());

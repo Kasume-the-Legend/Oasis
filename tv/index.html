@@ -95,7 +95,7 @@
                 <span class="text-[10px] text-gray-400 uppercase tracking-wider">Bookmarks</span>
                 <button id="tv-mark-add" type="button" class="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[11px] text-gray-200" title="Save the page that is on the TV (or the link in the box) as a bookmark"><i class="fa-solid fa-star"></i> Save</button>
                 <button id="tv-reload" type="button" class="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[11px] text-gray-200" title="Reload what is on the TV"><i class="fa-solid fa-rotate-right"></i> Reload</button>
-                <button id="tv-popout" type="button" class="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[11px] text-gray-200" title="Open the page in its own small browser window next to the game. Works for sites that refuse to appear on the TV."><i class="fa-solid fa-up-right-from-square"></i> Pop-out window</button>
+                <button data-x="1" id="tv-popout" type="button" class="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[11px] text-gray-200" title="Open the page in its own small browser window next to the game. Works for sites that refuse to appear on the TV."><i class="fa-solid fa-up-right-from-square"></i> Pop-out window</button><button id="tv-sharetab" type="button" class="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[11px] text-gray-200" title="Share a browser tab with everyone in the room (works for sites that refuse to appear on the TV, like Tubi)"><i class="fa-solid fa-display"></i> Share a tab</button>
             </div>
             <div id="tv-marks" class="flex flex-wrap gap-1.5"></div>
         </div>
@@ -712,6 +712,19 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
             else { const src = screenState.local, v = tvVideo(); if (src && src.kind === 'file' && v) { if (v.readyState >= 2) vsStart(v, src); } sysChat('Your videos will play for everyone in the room.'); }
             renderScreenPanel();
         }
+        // share a browser tab (or window) with the room: works for any site, including ones that refuse to be shown inside another page
+        async function vsShareTab() {
+            if (!net || !room) { setScreenNote('Join a room first.'); return; }
+            if (VS.stream && VS.tab) { vsDrop(); vsOff(); VS.tab = false; sysChat('You stopped sharing your tab.'); renderScreenPanel(); return; }
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { setScreenNote("This browser can't share a tab (phones usually can't). Use Chrome or Edge on a computer."); return; }
+            let st; try { st = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: true }); } catch (e) { setScreenNote('Tab sharing was cancelled. Pick the tab and tick "Share tab audio" to send sound too.'); return; }
+            if (VS.stream) { vsDrop(); }
+            VS.stream = st; VS.el = st; VS.tab = true; VS.name = 'a shared tab'; VS.announced = true; VS.note = '';
+            if (!VS.timer) VS.timer = setInterval(vsTick, 2000);
+            const vt = st.getVideoTracks()[0]; if (vt) vt.addEventListener('ended', () => { if (VS.stream === st) { vsDrop(); vsOff(); VS.tab = false; sysChat('Tab sharing ended.'); renderScreenPanel(); } });
+            vsTick(); sysChat(`Sharing your tab with everyone in the room${st.getAudioTracks().length ? '' : ' (no sound: tick "Share tab audio" next time to include it)'}.`);
+            renderScreenPanel();
+        }
         function vsOnMsg(from, m) {                                // someone in the room is streaming a video from their storage
             const p = peers.get(from);
             if (!p || !room || !SCREEN_SITES[room.map]) return;
@@ -740,7 +753,7 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
             if (screenState.shared && screenState.shared.kind === 'vshare' && screenState.shared.host === id) { screenState.shared = null; try { applyScreen(); screenApplyAudio(); renderScreenPanel(); } catch (e) { /* tv not ready */ } }
         }
 
-        window.__vs = { VS, vsOnMsg, vsOnStream, vsPeerGone, vsTick, screenState, openLocalFiles: (l) => openLocalFiles(l), tvVideo: () => tvVideo() };
+        window.__vs = { VS, vsShareTab, vsOnMsg, vsOnStream, vsPeerGone, vsTick, screenState, openLocalFiles: (l) => openLocalFiles(l), tvVideo: () => tvVideo() };
         function buildMedia(src) {
             if (src.kind === 'game') {                                  // the room's game: a live picture-and-sound stream
                 const v = document.createElement('video');
@@ -1816,7 +1829,7 @@ function toggleScreenPanel() { if (screenPanelOpen()) closeScreenPanel(); else o
 function wire() {
   $('screen-close').addEventListener('click', closeScreenPanel);
   $('screen-play').addEventListener('click', playScreenFromInput);
-  $('tv-mark-add').addEventListener('click', tvMarkAdd); $('tv-popout').addEventListener('click', tvPopout); $('tv-reload').addEventListener('click', tvReload);
+  $('tv-mark-add').addEventListener('click', tvMarkAdd); $('tv-popout').addEventListener('click', tvPopout); $('tv-sharetab').addEventListener('click', vsShareTab); $('tv-reload').addEventListener('click', tvReload);
   $('screen-url').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); playScreenFromInput(); } });
   $('screen-url').addEventListener('paste', () => setTimeout(() => { if ($('screen-url').value.trim()) playScreenFromInput(); }, 0));
   $('screen-stop').addEventListener('click', () => stopTv());
