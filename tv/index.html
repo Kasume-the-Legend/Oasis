@@ -591,16 +591,20 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
             const u = parseHttpUrl(raw); if (!u) return null;
             return VIDEO_EXT.test(u.pathname) ? { kind: 'video', url: u.href } : { kind: 'web', url: u.href };
         }
-        const isShared = (s) => (s.kind === 'yt' || s.kind === 'vdo');
+        // pages everyone may be shown (each viewer's browser loads the page itself); anything else a peer sends is ignored
+        const WEB_SHARE = /(^|\.)toonamiaftermath\.com$/i;
+        const webShareOk = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && WEB_SHARE.test(x.hostname) && !x.username && !x.password; } catch (e) { return false; } };
+        const isShared = (s) => (s.kind === 'yt' || s.kind === 'vdo' || (s.kind === 'web' && webShareOk(s.url)));
         // what arrives from the network: only shared kinds, every field re-validated, rebuilt from scratch
         function sanitizeShared(m) {
             if (!m || typeof m !== 'object') return null;
             const kind = m.kind === undefined ? 'yt' : m.kind;
             if (kind === 'yt') return typeof m.id === 'string' && YT_ID.test(m.id) ? { kind, id: m.id, start: Number.isFinite(m.start) ? clamp(m.start, 0, 86400) : 0 } : null;
             if (kind === 'vdo') return sanitizeVdo(m);
+            if (kind === 'web') return typeof m.url === 'string' && m.url.length < 300 && webShareOk(m.url) ? { kind, url: new URL(m.url).href } : null;
             return null;
         }
-        const wireOf = (s) => (s.kind === 'game' ? null : s.kind === 'yt' ? { kind: 'yt', id: s.id, start: Math.floor(screenOffsetNow(s)), tn: tvTent() ? String(TN.inst) : undefined } : { kind: 'vdo', view: s.view, room: s.room, password: s.password, scene: s.scene, tn: tvTent() ? String(TN.inst) : undefined });
+        const wireOf = (s) => (s.kind === 'game' ? null : s.kind === 'web' ? { kind: 'web', url: s.url } : s.kind === 'yt' ? { kind: 'yt', id: s.id, start: Math.floor(screenOffsetNow(s)), tn: tvTent() ? String(TN.inst) : undefined } : { kind: 'vdo', view: s.view, room: s.room, password: s.password, scene: s.scene, tn: tvTent() ? String(TN.inst) : undefined });
         const screenOffsetNow = (s) => (s.start || 0) + (Date.now() - s.at) / 1000;
         // The id is validated against a strict pattern before it ever reaches a URL.
         function ytEmbedUrl(id, start) {
@@ -1027,7 +1031,8 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
             $('screen-url').value = '';
             tvRecentAdd(raw.trim(), src);
             showSource(src);
-            if (!isShared(src)) setScreenNote(src.kind === 'web' ? 'Only you can see this. Many sites refuse to be shown inside another page (streaming sites like Toonami Aftermath often do). If it stays blank, press \u201cPop-out window\u201d to open it in its own browser window next to the game.' : '');
+            if (src.kind === 'web' && isShared(src)) setScreenNote('Everyone in the room sees this on their own TV. If it stays blank, the site refuses to be shown inside another page: press \u201cPop-out window\u201d to watch it in its own window.');
+            else if (!isShared(src)) setScreenNote(src.kind === 'web' ? 'Only you can see this. Many sites refuse to be shown inside another page (streaming sites like Toonami Aftermath often do). If it stays blank, press \u201cPop-out window\u201d to open it in its own browser window next to the game.' : '');
             return true;
         }
         function openScreenPanel() {
