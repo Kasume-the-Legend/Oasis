@@ -1018,13 +1018,19 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
             tvTick();
         }
         // ---- bookmarks for the TV browser (saved on this device) ----
-        const TV_MARK_DEFAULTS = [{ label: 'Toonami Aftermath', raw: 'https://www.toonamiaftermath.com/', fixed: 1 }];
+        const TV_MARK_DEFAULTS = [{ label: 'Toonami Aftermath', raw: 'https://www.toonamiaftermath.com/', fixed: 1, share: 1 }];
         const tvMarks = () => { try { const a = JSON.parse(localStorage.getItem('psHomeTvMarks') || '[]'); return Array.isArray(a) ? a.filter((m) => m && typeof m.raw === 'string' && typeof m.label === 'string').slice(0, 12) : []; } catch (e) { return []; } };
         const tvMarksSave = (a) => { try { localStorage.setItem('psHomeTvMarks', JSON.stringify(a.slice(0, 12))); } catch (e) { /* storage unavailable */ } };
         const tvCurrentUrl = () => { const src = activeSrc(); if (src && src.kind === 'web') return src.url; if (src && src.kind === 'yt') return 'https://www.youtube.com/watch?v=' + src.id; if (src && src.kind === 'video') return src.url; return ''; };
+        // sites that refuse to appear on the TV: open the site in its own tab and stream that tab to the room, so everyone sees exactly what you see
+        function watchTogether(url) {
+            try { window.open(url, '_blank', 'noopener'); } catch (e) { /* popup blocked: the picker below still lets you choose any tab */ }
+            setScreenNote('Pick the tab that just opened (Toonami Aftermath) in the sharing window, and tick "Share tab audio". Everyone in the room will then see your tab.');
+            vsShareTab();
+        }
         function renderTvMarks() {
             const box = $('tv-marks'); if (!box) return;
-            const mk = (m, del) => { try { if (del && ytIsIdLabel(m.label) || del && /video$/.test(m.label) && /youtu/.test(m.raw)) { const ps = parseSource(m.raw); if (ps && ps.kind === 'yt') { const t = ytTitle(ps.id); if (t) m = { ...m, label: t.slice(0, 40) }; else ytFetch(ps.id, null, () => { try { renderTvMarks(); } catch (e) { /* ok */ } }); } } } catch (e) { /* ok */ } const w = document.createElement('span'); w.className = 'inline-flex items-center rounded-md bg-white/10 hover:bg-white/15 overflow-hidden'; const b = document.createElement('button'); b.type = 'button'; b.textContent = m.label; b.title = m.raw; b.className = 'px-2 py-1 text-[11px] text-gray-100 truncate max-w-[10rem]'; b.addEventListener('click', () => { $('screen-url').value = m.raw; playScreenFromInput(); }); w.appendChild(b); if (del) { const x = document.createElement('button'); x.type = 'button'; x.textContent = '\u00d7'; x.title = 'Remove bookmark'; x.className = 'px-1.5 py-1 text-[12px] text-gray-400 hover:text-rose-300'; x.addEventListener('click', () => { tvMarksSave(tvMarks().filter((q) => q.raw !== m.raw)); renderTvMarks(); }); w.appendChild(x); } return w; };
+            const mk = (m, del) => { try { if (del && ytIsIdLabel(m.label) || del && /video$/.test(m.label) && /youtu/.test(m.raw)) { const ps = parseSource(m.raw); if (ps && ps.kind === 'yt') { const t = ytTitle(ps.id); if (t) m = { ...m, label: t.slice(0, 40) }; else ytFetch(ps.id, null, () => { try { renderTvMarks(); } catch (e) { /* ok */ } }); } } } catch (e) { /* ok */ } const w = document.createElement('span'); w.className = 'inline-flex items-center rounded-md bg-white/10 hover:bg-white/15 overflow-hidden'; const b = document.createElement('button'); b.type = 'button'; b.textContent = m.label; b.title = m.raw; b.className = 'px-2 py-1 text-[11px] text-gray-100 truncate max-w-[10rem]'; b.addEventListener('click', () => { if (m.share) { watchTogether(m.raw); return; } $('screen-url').value = m.raw; playScreenFromInput(); }); w.appendChild(b); if (del) { const x = document.createElement('button'); x.type = 'button'; x.textContent = '\u00d7'; x.title = 'Remove bookmark'; x.className = 'px-1.5 py-1 text-[12px] text-gray-400 hover:text-rose-300'; x.addEventListener('click', () => { tvMarksSave(tvMarks().filter((q) => q.raw !== m.raw)); renderTvMarks(); }); w.appendChild(x); } return w; };
             box.replaceChildren(...TV_MARK_DEFAULTS.map((m) => mk(m, false)), ...tvMarks().map((m) => mk(m, true)));
         }
         function tvMarkAdd() {
