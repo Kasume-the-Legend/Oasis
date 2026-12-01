@@ -21,5 +21,4 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk OasisTV.apk
-          gh release view tv-apk >/dev/null 2>&1 || gh release create tv-apk --title "Oasis TV (Android)" --notes "Latest Oasis TV APK. Install it, allow 'install unknown apps' for your browser when asked." --latest=false
-          gh release upload tv-apk OasisTV.apk --clobber
+          gh release create "tv-apk-${{ github.run_number }}" OasisTV.apk --title "Oasis TV (Android) build ${{ github.run_number }}" --notes "Oasis TV APK. Install it and allow 'install unknown apps' for your browser when asked. The app loads the live TV page, so it updates itself." --latest=false
