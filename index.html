@@ -35561,7 +35561,7 @@ void main(){ float m = texture2D(map, vUv).r; if (vSoft > 0.5) m *= smoothstep(1
         }
         async function rgSend(handle, id, body) {
             const f = RG.map.find((x) => x.name.toLowerCase() === handle.toLowerCase()); const fin = (n) => rgToFrame({ t: 'ack', id, n });
-            if (!f || !frGet(f.pid) || frGet(f.pid).pending) { fin(0); return; }
+            if (!f || f.pid === PID || !frGet(f.pid) || frGet(f.pid).pending) { fin(0); return; }      // never to yourself, only to an accepted friend
             const o = rgOut(f.pid), t0 = Date.now(); while (!o.net.route.size && Date.now() - t0 < 22000 && !(o.net.mode === 'tabs' && Date.now() - t0 > 1200)) await new Promise((r) => setTimeout(r, 400));
             if (!o.net.route.size && o.net.mode !== 'tabs') { fin(0); return; }
             const got = new Promise((res) => { RG.ack.set(id, res); setTimeout(() => { if (RG.ack.delete(id)) res(0); }, 9000); });
