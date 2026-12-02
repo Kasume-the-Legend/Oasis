@@ -145,7 +145,7 @@ function rgEnsure() {
     else if (d.t === 'who') rgSync();
     else if (d.t === 'msg') rgSend(String(d.to || ''), String(d.id || ''), String(d.body || '').slice(0, 1.5e6));
     else if (d.t === 'notify') sysChat(String(d.msg || '').slice(0, 200));
-    else if (d.t === 'play' && d.file instanceof Blob) { rgClose(); if (d.sys && $('emu-sys')) $('emu-sys').value = d.sys; const f = d.file; emuStart(f instanceof File ? f : new File([f], String(d.name || 'game'))); }
+    else if (d.t === 'play' && d.file instanceof Blob) { rgClose(); try { openScreenPanel(); } catch (e) { /* panel */ } if (d.sys && $('emu-sys')) $('emu-sys').value = d.sys; const f = d.file; emuStart(f instanceof File ? f : new File([f], String(d.name || 'game'))); }
   });
 }
 async function rgSend(handle, id, body) {

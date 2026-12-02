@@ -826,8 +826,9 @@ function artNameVariants(title) {
 function sanitizeThumbName(n) { return n.replace(/[&*\/:`<>?\\|"]/g, '_'); }
 function artUrl(p, name) { return 'https://raw.githubusercontent.com/libretro-thumbnails/' + p.repo + '/master/Named_Boxarts/' + encodeURIComponent(sanitizeThumbName(name)) + '.png'; }
 function guessTitle(files) {
-  const f = files.find(x => !['cue','gdi','sub','ccd'].includes(extOf(x.name))) || files[0];
-  return f ? stripExt(f.name).replace(/\s*\[[^\]]*\]/g, '').trim() : 'Mystery Game';
+  // a disc's sheet (.cue / .gdi / .m3u) carries the game's name; its track files are named "... (Track 1)"
+  const f = files.find(x => ['cue','gdi','m3u'].includes(extOf(x.name))) || files.find(x => !['sub','ccd'].includes(extOf(x.name))) || files[0];
+  return f ? stripExt(f.name).replace(/\s*\[[^\]]*\]/g, '').replace(/\s*\((track|disc|cd)\s*\d+\)/ig, '').trim() || 'Mystery Game' : 'Mystery Game';
 }
 function nextChristmas(now) {
   const d = new Date(now); let y = d.getFullYear();
@@ -1763,6 +1764,8 @@ function fetchRemoteGift(rec) {
     pc.onicecandidate = e => { if (e.candidate) sigSend(from, rec.id, { type: 'ice', candidate: e.candidate }); };
     pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState) && !done && got < size) finish(null, 'The connection dropped. Try again.'); };
     timer = setTimeout(() => { if (!got && !done) finish(null, 'Could not connect to ' + from + '. They may be offline or on a network that blocks direct transfers.'); }, 30000);
+    // inside the Oasis we know right away when the sender leaves the room: stop instead of waiting for the connection to time out
+    if (window.parent !== window) { const watch = setInterval(() => { if (done) { clearInterval(watch); return; } if (!NET.online.has(from.toLowerCase())) { clearInterval(watch); finish(null, from + ' left, so the transfer stopped. Nothing was saved; try again when they are back.'); } }, 1500); }
     // write straight to disk when we can (huge ISOs), otherwise keep Blob parts
     if (FSA && S.libHandle && await folderPerm(S.libHandle, 'readwrite', false).catch(() => false)) { try { const dir = await S.libHandle.getDirectoryHandle('_gifts', { create: true }), fh = await dir.getFileHandle(sanitizeName(rec.id) + '.romgift', { create: true }); writer = await fh.createWritable(); peer.handle = fh; } catch (e) { writer = null; } }
     let wq = Promise.resolve(), meta = null;
@@ -2242,10 +2245,29 @@ const DB = (() => {
 })();
 /* games opened inside the app are kept in the app's own storage (no folder, no download), and can be played on the TV */
 const TVSYS = { nes: 'nes', snes: 'snes', n64: 'n64', gb: 'gb', gbc: 'gb', gba: 'gba', ps1: 'psx', genesis: 'segaMD', sms: 'segaMS' };
+// several files (a disc's .cue plus its .bin tracks): pack them into one uncompressed .zip, which the TV's emulator opens as a whole
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+async function crc32(blob) { let c = 0xffffffff; for (let o = 0; o < blob.size; o += 8 << 20) { const u = new Uint8Array(await blob.slice(o, o + (8 << 20)).arrayBuffer()); for (let i = 0; i < u.length; i++) c = CRC_T[(c ^ u[i]) & 255] ^ (c >>> 8); } return (c ^ 0xffffffff) >>> 0; }
+async function zipStore(entries) {
+  const parts = [], central = []; let off = 0; const enc = new TextEncoder();
+  for (const e of entries) {
+    const name = enc.encode(e.name), crc = await crc32(e.blob), size = e.blob.size;
+    const lh = new DataView(new ArrayBuffer(30)); lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 10, true); lh.setUint16(6, 0x0800, true); lh.setUint32(14, crc, true); lh.setUint32(18, size, true); lh.setUint32(22, size, true); lh.setUint16(26, name.length, true);
+    parts.push(lh.buffer, name, e.blob);
+    const ch = new DataView(new ArrayBuffer(46)); ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 10, true); ch.setUint16(8, 0x0800, true); ch.setUint32(16, crc, true); ch.setUint32(20, size, true); ch.setUint32(24, size, true); ch.setUint16(28, name.length, true); ch.setUint32(42, off, true);
+    central.push(ch.buffer, name); off += 30 + name.length + size;
+  }
+  const cdSize = central.reduce((n, p) => n + (p.byteLength || p.length), 0), end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true); end.setUint32(12, cdSize, true); end.setUint32(16, off, true);
+  return new Blob([...parts, ...central, end.buffer], { type: 'application/zip' });
+}
 async function playOnTv(item) {
-  const k = ((item && item.internal) || [])[0]; const rec = k ? await DB.get('files', k.key).catch(() => null) : null;
-  if (!rec || !rec.blob) { toast('The saved game file is not in the app. Open the gift again.', 'err'); return; }
-  try { parent.postMessage({ rg: 1, t: 'play', name: rec.name, sys: TVSYS[item.platformId] || '', file: new File([rec.blob], rec.name) }, '*'); } catch (e) { toast('Could not send it to the TV.', 'err'); }
+  const recs = []; for (const k of ((item && item.internal) || [])) { const r = await DB.get('files', k.key).catch(() => null); if (r && r.blob) recs.push(r); }
+  if (!recs.length) { toast('The saved game file is not in the app. Open the gift again.', 'err'); return; }
+  let file;
+  if (recs.length === 1) file = new File([recs[0].blob], recs[0].name);
+  else { const t = toast('Getting ' + (item.title || 'the game') + ' ready for the TV…'); try { file = new File([await zipStore(recs.map((r) => ({ name: r.name, blob: r.blob })))], (item.title || 'game').replace(/[\\/:*?"<>|]/g, '').slice(0, 60) + '.zip', { type: 'application/zip' }); } catch (e) { toast('Could not get the game ready.', 'err'); return; } }
+  try { parent.postMessage({ rg: 1, t: 'play', name: file.name, sys: TVSYS[item.platformId] || '', file }, '*'); } catch (e) { toast('Could not send it to the TV.', 'err'); }
 }
 async function saveInternalCopy(item) {
   for (const k of (item.internal || [])) { const rec = await DB.get('files', k.key).catch(() => null); if (rec && rec.blob) { downloadBlob(rec.blob, rec.name); await sleep(300); } }
