@@ -1950,7 +1950,7 @@ function treeSvg(specIn, zoom) {
   defs.push('<pattern id="plaid" width="16" height="16" patternUnits="userSpaceOnUse"><rect width="16" height="16" fill="#b3202c"/><rect width="8" height="16" fill="rgba(0,0,0,.45)"/><rect width="16" height="8" fill="rgba(0,0,0,.3)"/></pattern><pattern id="wick" width="12" height="10" patternUnits="userSpaceOnUse"><rect width="12" height="10" fill="#b98a4e"/><path d="M0 5 H12 M3 0 V10 M9 0 V10" stroke="rgba(60,30,0,.4)" stroke-width="1.5"/></pattern>');
   body.push('<ellipse cx="' + cx + '" cy="' + skY + '" rx="' + skW + '" ry="24" fill="' + skF + '" stroke="rgba(0,0,0,.35)" stroke-width="1.5"/><ellipse cx="' + cx + '" cy="' + (skY - 6) + '" rx="' + (skW * 0.78) + '" ry="14" fill="rgba(0,0,0,.28)"/>');
   // garland, lights, ornaments per tier
-  const swag = (t, off, mid) => { const y0 = t.ay + t.th_ * 0 + (t.by - t.ay) * off, w = t.hw * (off * 0.98 + 0.05); return { x0: cx - w, x1: cx + w, y0, cy: y0 + mid }; };
+  const swag = (t, off, mid) => { const y0 = t.ay + (t.by - t.ay) * off, w = t.hw * (off * 0.98 + 0.05); return { x0: cx - w, x1: cx + w, y0, cy: y0 + mid }; };
   const pt = (s, u) => [(1 - u) * (1 - u) * s.x0 + 2 * (1 - u) * u * cx + u * u * s.x1, (1 - u) * (1 - u) * s.y0 + 2 * (1 - u) * u * s.cy + u * u * s.y0];
   tiers.forEach((t, i) => {
     if (sp.garland) {

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Oasis TV</title>
 <script src="https://cdn.tailwindcss.com"></script>
-<script>tailwind.config = { theme: { extend: { fontFamily: { orbitron: ['Orbitron', 'sans-serif'], sans: ['Nunito', 'Inter', 'sans-serif'] }, colors: { psBlue: '#00439c', psGlow: '#0070d1', psGlass: 'rgba(15, 23, 42, 0.75)' } } } }</script>
+<script>if (window.tailwind) tailwind.config = { theme: { extend: { fontFamily: { orbitron: ['Orbitron', 'sans-serif'], sans: ['Nunito', 'Inter', 'sans-serif'] }, colors: { psBlue: '#00439c', psGlow: '#0070d1', psGlass: 'rgba(15, 23, 42, 0.75)' } } } }</script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800&family=Inter:wght@300;400;500;600;700&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
 <style>
@@ -24,6 +24,7 @@
   #chat-form input { width: 100%; background: transparent; border-top: 1px solid rgba(255,255,255,.1); padding: 5px 8px; font-size: 11px; color: #fff; outline: none; }
   #topbar { position: fixed; top: 0; left: 0; right: 0; height: 46px; z-index: 50; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: rgba(5,8,15,.92); border-bottom: 1px solid rgba(255,255,255,.1); font-size: 12px; color: #e5ecff; }
   #topbar button { background: rgba(255,255,255,.1); border-radius: 8px; padding: 6px 10px; font-weight: 700; font-size: 12px; white-space: nowrap; } #topbar button:hover { background: rgba(255,255,255,.2); }
+  @media (max-width: 640px) { #topbar .lbl, #people { display: none; } #topbar { gap: 6px; } #topbar button { padding: 6px 12px; font-size: 15px; } }
   #rg-pane { position: fixed; inset: 0; z-index: 9500; display: none; flex-direction: column; background: #0a0e1c; }
   #lobby { position: fixed; inset: 0; z-index: 9000; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 30%, #0e1c3a, #05080f 70%); }
   #lobby.hidden { display: none; }
@@ -33,14 +34,14 @@
 </head>
 <body class="font-sans antialiased text-white">
 <div id="topbar">
-  <b class="font-orbitron text-sm" style="color:#7dd3fc"><i class="fa-solid fa-tv"></i> OASIS TV</b>
-  <span style="opacity:.6">room</span> <b id="room-code" style="letter-spacing:.12em">-</b>
-  <button id="btn-copy" type="button" title="Copy the invite link"><i class="fa-solid fa-link"></i> Invite</button>
-  <span id="net-dot" style="width:9px;height:9px;border-radius:50%;background:#f87171;display:inline-block"></span><span id="net-txt" style="opacity:.8">offline</span>
+  <b class="font-orbitron text-sm" style="color:#7dd3fc;white-space:nowrap"><i class="fa-solid fa-tv"></i><span class="lbl"> OASIS TV</span></b>
+  <span class="lbl" style="opacity:.6">room</span> <b id="room-code" style="letter-spacing:.12em">-</b>
+  <button id="btn-copy" type="button" title="Copy the invite link"><i class="fa-solid fa-link"></i><span class="lbl"> Invite</span></button>
+  <span id="net-dot" style="width:9px;height:9px;border-radius:50%;background:#f87171;display:inline-block"></span><span id="net-txt" class="lbl" style="opacity:.8">offline</span>
   <span id="people" style="opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0"></span>
   <span style="flex:1"></span>
-  <button id="btn-remote" type="button"><i class="fa-solid fa-sliders"></i> Remote (R)</button>
-  <button id="btn-rg" type="button">🎁 Retro-Gift</button>
+  <button id="btn-remote" type="button"><i class="fa-solid fa-sliders"></i><span class="lbl"> Remote (R)</span></button>
+  <button id="btn-rg" type="button" title="Retro-Gift">🎁<span class="lbl"> Retro-Gift</span></button>
   <button id="btn-full" type="button"><i class="fa-solid fa-maximize"></i></button>
 </div>
 <div id="tv-stage"></div>

@@ -163,7 +163,7 @@ function toggleScreenPanel() { if (screenPanelOpen()) closeScreenPanel(); else o
 function wire() {
   $('screen-close').addEventListener('click', closeScreenPanel);
   $('screen-play').addEventListener('click', playScreenFromInput);
-  $('tv-mark-add').addEventListener('click', tvMarkAdd); $('tv-popout').addEventListener('click', tvPopout); $('tv-sharetab').addEventListener('click', vsShareTab); $('tv-reload').addEventListener('click', tvReload);
+  $('tv-mark-add').addEventListener('click', tvMarkAdd); $('tv-popout').addEventListener('click', tvPopout); $('tv-sharetab').addEventListener('click', vsShareTab); if (!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) || /Android|iPhone|iPad/i.test(navigator.userAgent)) $('tv-sharetab').classList.add('hidden'); $('tv-reload').addEventListener('click', tvReload);
   $('screen-url').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); playScreenFromInput(); } });
   $('screen-url').addEventListener('paste', () => setTimeout(() => { if ($('screen-url').value.trim()) playScreenFromInput(); }, 0));
   $('screen-stop').addEventListener('click', () => stopTv());
@@ -187,7 +187,7 @@ function wire() {
   $('chat-form').addEventListener('submit', (e) => { e.preventDefault(); const t = $('chat-input').value.trim().slice(0, 300); if (!t || !net) return; $('chat-input').value = ''; addChat(me.name, t, '#7df0c0'); net.send({ t: 'chat', text: t }); });
   addEventListener('keydown', (e) => { if (isTyping(e) || EMU.playing) return; if (e.code === 'KeyR') { e.preventDefault(); toggleScreenPanel(); } if (e.code === 'Escape') { if (RG.el && RG.el.style.display !== 'none') rgClose(); else closeScreenPanel(); } });
   $('lobby-create').addEventListener('click', () => joinRoom(newCode()));
-  $('lobby-join').addEventListener('click', () => { const c = $('code-input').value.replace(/[^A-Za-z0-9]/g, '').toUpperCase(); if (c.length < 4) { $('code-input').focus(); return; } joinRoom(c); });
+  $('lobby-join').addEventListener('click', () => { const c = $('code-input').value.replace(/[^A-Za-z0-9]/g, '').toUpperCase(); if (c.length < 4) { $('code-input').value = ''; $('code-input').placeholder = 'Room codes are 4+ letters or numbers'; $('code-input').focus(); return; } joinRoom(c); });
   $('code-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('lobby-join').click(); });
   $('name-input').value = me.name;
   const q = new URLSearchParams(location.search).get('room'); if (q) $('code-input').value = q.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 12);
