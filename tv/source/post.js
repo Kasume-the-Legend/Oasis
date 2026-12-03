@@ -62,6 +62,7 @@ function onNetMessage(m) {
     case 'emuleave': emuOnLeave(from); break;
     case 'emuin': emuOnInput(from, m); break;
     case 'rb': if (known) rbOnMsg(from, m); break;
+    case 'gm': if (known) { try { gmOnMsg(from, m); } catch (e) { console.warn('game message', e); } } break;
     case 'rgm': { if (!known) return; try { net.send({ t: 'rgack', to: from, id: String(m.id || '') }); } catch (e) { /* offline */ } rgToFrame({ t: 'msg', from: rgNameOf(known), body: String(m.body || '') }); break; }
     case 'rgack': { const r = RG.ack.get(m.id); if (r) { RG.ack.delete(m.id); r(1); } break; }
     case 'bye': removePeer(from); break;
@@ -180,6 +181,7 @@ function wire() {
   document.addEventListener('fullscreenchange', onTvFullscreenChange); document.addEventListener('webkitfullscreenchange', onTvFullscreenChange);
   { let v = NaN; try { v = parseInt(localStorage.getItem('psHomeScreenVol'), 10); } catch (err) { /* storage */ } if (Number.isFinite(v)) screenState.volume = clamp(v, 0, 100); }
   setupEmu(); setupRb();
+  $('btn-games').addEventListener('click', () => gmOpen());
   $('btn-remote').addEventListener('click', toggleScreenPanel);
   $('btn-rg').addEventListener('click', rgOpen); $('rg-x').addEventListener('click', rgClose);
   $('btn-full').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); });
