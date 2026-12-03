@@ -609,8 +609,13 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
             const fail = () => { if (screenFrame !== v) return; const d = why.length ? ' (' + why.slice(-2).join('; ') + ')' : '';
                 if (IN_APP) { const msg = `${TAM_CH[ch]} isn't answering right now${d}. Try another channel, or try again in a minute.`; setScreenNote(msg); try { sysChat(msg); } catch (x) { /* chat */ } return; }
                 // a web browser can't load these channels: show the channel's own website instead of a black screen
-                const f = document.createElement('iframe'); f.setAttribute('allow', 'autoplay; fullscreen; encrypted-media'); f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-                f.style.cssText = 'width:1280px;height:720px;border:0;display:block;background:#000;'; f.src = 'https://www.toonamiaftermath.com/';
+                // (their website refuses to be shown inside another page, so offer a button that opens it in its own tab)
+                const f = document.createElement('div');
+                f.style.cssText = 'pointer-events:auto;width:1280px;height:720px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;background:radial-gradient(circle at 50% 40%,#1e293b,#020617);color:#e2e8f0;font:600 34px system-ui,sans-serif;text-align:center;padding:60px;box-sizing:border-box;';
+                f.innerHTML = '<div style="font-size:64px">\ud83d\udcfa</div><div></div><div style="font-size:24px;font-weight:400;opacity:.8;max-width:900px"></div><a target="_blank" rel="noopener" style="padding:18px 40px;border-radius:16px;background:#f97316;color:#fff;text-decoration:none;font-size:30px">Open Toonami Aftermath</a>';
+                f.children[1].textContent = TAM_CH[ch] + ' is on for the room';
+                f.children[2].textContent = "Web browsers can't play this channel inside the TV. Tap the button to watch it in its own tab, or use the Oasis TV Android app to watch it right here with everyone.";
+                f.children[3].href = 'https://www.toonamiaftermath.com/';
                 if (v.parentNode) { v.parentNode.replaceChild(f, v); if (v.__hls) { try { v.__hls.destroy(); } catch (x) { /* gone */ } } screenFrame = f; }
                 setScreenNote(`Web browsers can't play the live channels directly${d}, so this is the Toonami Aftermath website (pick the channel on it yourself). To watch in sync with the room, use the Oasis TV Android app.`); };
             let Hls; try { Hls = await loadHls(); } catch (e) { why.push('player did not load'); fail(); return; }
