@@ -69,7 +69,7 @@ class MainActivity : Activity() {
             // so the page asks https://oasis.proxy/... and the app fetches the stream itself.
             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? {
                 if (r.url.host != "oasis.proxy") return null
-                return try { TamProxy.serve(r) } catch (e: Exception) { TamProxy.err(502, "proxy error") }
+                return try { TamProxy.serve(r) } catch (e: Exception) { TamProxy.err(502, "app: " + e.javaClass.simpleName + " " + (e.message ?: "")) }
             }
             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
                 if (r.isForMainFrame) v.loadData(offlinePage(), "text/html", "utf-8")

@@ -607,7 +607,7 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
         async function tamAttach(v, ch) {
             const why = [];
             const fail = () => { if (screenFrame !== v) return; const d = why.length ? ' (' + why.slice(-2).join('; ') + ')' : '';
-                if (IN_APP) { setScreenNote(`${TAM_CH[ch]} isn't answering right now${d}. Try another channel, or try again in a minute.`); return; }
+                if (IN_APP) { const msg = `${TAM_CH[ch]} isn't answering right now${d}. Try another channel, or try again in a minute.`; setScreenNote(msg); try { sysChat(msg); } catch (x) { /* chat */ } return; }
                 // a web browser can't load these channels: show the channel's own website instead of a black screen
                 const f = document.createElement('iframe'); f.setAttribute('allow', 'autoplay; fullscreen; encrypted-media'); f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
                 f.style.cssText = 'width:1280px;height:720px;border:0;display:block;background:#000;'; f.src = 'https://www.toonamiaftermath.com/';
@@ -628,7 +628,7 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
                     h.on(Hls.Events.FRAG_BUFFERED, () => done(true));
                     h.on(Hls.Events.ERROR, (e, d) => {
                         if (!d.fatal) return;
-                        if (!settled) { why.push((d.details || 'error') + (d.response && d.response.code ? ' ' + d.response.code : '')); h.destroy(); done(false); return; }
+                        if (!settled) { why.push((d.details || 'error') + (d.response && d.response.code ? ' ' + d.response.code : '') + (d.response && d.response.text ? ' ' + String(d.response.text).slice(0, 80) : '')); h.destroy(); done(false); return; }
                         if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { try { h.recoverMediaError(); } catch (x) { /* gone */ } } else setTimeout(() => { try { h.startLoad(); } catch (x) { /* gone */ } }, 2000);
                     });
                     v.__hls = h; h.loadSource(url); h.attachMedia(v);
