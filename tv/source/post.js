@@ -48,8 +48,10 @@ function onNetMessage(m) {
     case 'screen': {
       const p = known; if (!p) return;
       const src = sanitizeShared(m); if (!src) return;
-      const now = Date.now(); if (now - (p.lastScreen || 0) < 2000) return; p.lastScreen = now;
-      showSource(src, { from: p.name }); break;
+      // at most one change every 2 s per person; a quick run of changes (flipping channels) still ends on the last one
+      const now = Date.now(), wait = 2000 - (now - (p.lastScreen || 0));
+      if (wait > 0) { p.nextScreen = src; if (!p.screenT) p.screenT = setTimeout(() => { p.screenT = 0; if (p.nextScreen && peers.get(p.id) === p) { p.lastScreen = Date.now(); showSource(p.nextScreen, { from: p.name }); p.nextScreen = null; } }, wait); return; }
+      p.lastScreen = now; p.nextScreen = null; showSource(src, { from: p.name }); break;
     }
     case 'vshare': vsOnMsg(from, m); break;
     case 'screenStop': {
