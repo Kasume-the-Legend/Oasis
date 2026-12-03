@@ -638,10 +638,22 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
                     });
                     v.__hls = h; h.loadSource(url); h.attachMedia(v);
                 });
-                if (ok) { if (screenFrame === v) { setScreenNote(`Everyone in the room is on ${TAM_CH[ch]}. Pick another channel to switch everyone.`); v.play().catch(() => { v.muted = true; screenState.muted = true; v.play().catch(() => {}); renderScreenPanel(); }); } return; }
+                if (ok) { if (screenFrame === v) { setScreenNote(`Everyone in the room is on ${TAM_CH[ch]}. Pick another channel to switch everyone.`); v.play().catch(() => { v.muted = true; screenState.muted = true; v.play().catch(() => {}); renderScreenPanel(); }); setTimeout(() => tamRelay(v, ch), 800); } return; }
                 v.__hls = null;
             }
             fail();
+        }
+        // whoever tuned the channel from the app also streams their picture to the room, so friends in a web browser (who can't play the channel) see it too, in sync
+        function tamRelay(v, ch) {
+            const s = screenState.shared;
+            if (!IN_APP || !net || !peers.size || screenFrame !== v || !s || s.kind !== 'tam' || s.by) return;
+            let st = null; try { st = v.captureStream ? v.captureStream() : null; } catch (e) { st = null; }
+            if (!st || !st.getVideoTracks().length) { setTimeout(() => { if (screenFrame === v && VS.el !== v) tamRelay(v, ch); }, 1500); return; }
+            if (VS.stream) vsDrop();
+            VS.stream = st; VS.el = v; VS.tab = false; VS.relay = true; VS.name = TAM_CH[ch]; VS.announced = true; VS.note = '';
+            if (!VS.timer) VS.timer = setInterval(vsTick, 2000);
+            vsTick();
+            setTimeout(() => { if (VS.el === v) sysChat(`Sharing ${TAM_CH[ch]} with ${VS.sent.size} of ${peers.size} in the room${VS.sent.size < peers.size ? ' (the others have no direct connection to you)' : ''}.`); }, 5000);
         }
         function tamTune(ch) { if (!TAM_CH[ch]) return; showSource({ kind: 'tam', ch }); }
         const isShared = (s) => (s.kind === 'yt' || s.kind === 'vdo' || s.kind === 'tam');          // (web pages are never pushed to other people's TVs: they would each load their own copy)
@@ -701,7 +713,7 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
         // ---- the CSS-3D layer under the canvas ----
         function disposeFrame() {
             if (!screenFrame) return;
-            if (screenFrame === VS.el) vsDrop();
+            if (screenFrame === VS.el) { vsDrop(); if (VS.relay) { VS.relay = false; vsOff(); } }
             if (screenFrame.__hls) { try { screenFrame.__hls.destroy(); } catch (e) { /* gone */ } screenFrame.__hls = null; }
             if (screenFrame.tagName === 'VIDEO') { screenFrame.pause(); screenFrame.srcObject = null; screenFrame.removeAttribute('src'); screenFrame.load(); } else screenFrame.src = 'about:blank';
             screenFrame.remove();
