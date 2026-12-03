@@ -15,6 +15,26 @@
             step(); return GIL.n;
         }
         // Oasis-only extras: level XP, loot drops and the HUD popup are not part of the TV
-        function lvAward() { /* no levels on the TV */ }
-        function lootWin() { /* no item loot on the TV */ }
+        // levels and loot use the same saved data as the Oasis (same site), so what you earn here shows up there
+        const LV_TITLES = ['Newcomer', 'Regular', 'Local', 'Insider', 'Trendsetter', 'Socialite', 'Icon', 'Legend'];
+        const lvAt = (xp) => Math.max(1, Math.floor((1 + Math.sqrt(1 + xp / 12.5)) / 2));
+        const lvStart = (L) => 50 * L * (L - 1);
+        const lvTitle = (L) => LV_TITLES[Math.min(LV_TITLES.length - 1, Math.floor((L - 1) / 3))];
+        const LV = { last: {} };
+        function lvAward(kind, xp, cooldown) {
+            if (kind !== 'win') return; const t = performance.now() / 1000; if (t - (LV.last[kind] || -1e9) < cooldown) return; LV.last[kind] = t;
+            let x = 0; try { x = Math.max(0, Math.floor(Number(localStorage.getItem('oasisXP')) || 0)); } catch (e) { /* storage */ }
+            const before = lvAt(x); x += Math.floor(xp); try { localStorage.setItem('oasisXP', String(x)); } catch (e) { /* storage */ }
+            const L = lvAt(x); tvLvShow(); try { sysChat(`+${Math.floor(xp)} XP` + (L > before ? ` · Level up! You are now level ${L} · ${lvTitle(L)}.` : ` · level ${L} (${x - lvStart(L)} / ${lvStart(L + 1) - lvStart(L)} to the next)`)); } catch (e) { /* chat */ }
+        }
+        const BT_ITEMS = { potion: { n: 'Potion', d: 'Heals 250 HP', price: 40 }, hipotion: { n: 'Hi-Potion', d: 'Heals 700 HP', price: 150 }, ether: { n: 'Ether', d: 'Restores 40 MP', price: 90 }, elixir: { n: 'Elixir', d: 'Fully restores HP and MP', price: 600 }, phoenix: { n: 'Phoenix Down', d: 'Revives a fallen ally', price: 200 } };
+        function btBagLoad() { let o = {}; try { o = JSON.parse(localStorage.getItem('oasis.bag') || '{}') || {}; } catch (e) { o = {}; } const r = {}; for (const k of Object.keys(BT_ITEMS)) r[k] = Math.max(0, Math.min(99, o[k] | 0)); return r; }
+        function btBagAdd(k, n) { if (!BT_ITEMS[k]) return 0; const o = btBagLoad(); o[k] = Math.max(0, Math.min(99, o[k] + (n | 0))); try { localStorage.setItem('oasis.bag', JSON.stringify(o)); } catch (e) { /* storage */ } try { btBagChanged(); } catch (e) { /* ui not ready */ } return o[k]; }
+        function lootWin(src, scale) {   // any victory: some Gil and maybe an item, into the same bag the Oasis uses
+            scale = scale || 1; const gil = Math.round((30 + Math.random() * 30) * scale), got = [], roll = (k, p) => { if (Math.random() < Math.min(0.95, p * scale)) { btBagAdd(k, 1); got.push(BT_ITEMS[k].n); } };
+            roll('potion', 0.45); roll('ether', 0.2); roll('hipotion', 0.08); roll('phoenix', 0.06); roll('elixir', 0.015); gilAdd(gil, true);
+            try { sysChat(`Victory loot${src ? ' (' + src + ')' : ''}: +${gil} Gil` + (got.length ? ', ' + got.join(', ') : '')); } catch (e) { /* chat */ }
+        }
         function hcPop(text) { try { sysChat(String(text)); } catch (e) { /* chat */ } }
+        function tvLvShow() { const e = document.getElementById('hud-lv-n'); if (!e) return; let x = 0; try { x = Math.max(0, Math.floor(Number(localStorage.getItem('oasisXP')) || 0)); } catch (er) { /* storage */ } const L = lvAt(x); e.textContent = 'Lv ' + L; e.parentElement.title = `Level ${L} · ${lvTitle(L)} · ${x - lvStart(L)} / ${lvStart(L + 1) - lvStart(L)} XP to the next level (shared with the Oasis)`; }
+        setTimeout(() => { tvLvShow(); gilShow(GIL.n); }, 0);
