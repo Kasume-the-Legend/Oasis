@@ -1,0 +1,15 @@
+<style>
+  body.emu-only #btn-games, body.emu-only #hud-stats { display: none !important; }
+</style>
+<script>
+/* Oasis Emu: the Oasis TV with only its retro-game side (emulators, player slots, controllers, rollback, Retro-Gift) */
+(function () {
+  document.body.classList.add('emu-only');
+  const P = document.getElementById('screen-panel'); if (!P) return;
+  const keep = ['screen-close', 'screen-now', 'screen-mute', 'emu-box', 'tv-full'];
+  for (const c of [...P.children]) if (!keep.some((id) => c.id === id || c.querySelector('#' + id))) c.style.display = 'none';
+  for (const id of ['tv-open', 'tv-share', 'screen-stop', 'screen-fade', 'tv-theater', 'tv-file']) for (const e of document.querySelectorAll('[id="' + id + '"]')) e.style.display = 'none';
+  const h = P.querySelector('h3'); if (h) { const b = h.querySelector('#tv-badge'); h.innerHTML = '<i class="fa-solid fa-gamepad"></i> Oasis Emu '; if (b) h.appendChild(b); }
+  const r = document.querySelector('#btn-remote .lbl'); if (r) r.textContent = ' Games (R)';
+})();
+</script>

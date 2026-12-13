@@ -42,3 +42,14 @@ html = _re.sub(r'(<body[^>]*>)', lambda m: m.group(1) + '\n' + gm_html, html, co
 out = html.replace('%%PANEL%%', panel).replace('%%P2P%%', p2p).replace('%%RG%%', rg).replace('%%JS%%', '\n'.join([pre, net, tv, rbjs, gmjs, post]))
 open('/tmp/tv/out/index.html', 'w', encoding='utf-8').write(out)
 print('built', len(out))
+
+# ---- Oasis Emu: the same page with only the retro-game side showing
+emu = out.replace('<title>Oasis TV</title>', '<title>Oasis Emu</title>', 1)
+emu = emu.replace('<i class="fa-solid fa-tv"></i><span class="lbl"> OASIS TV</span>', '<i class="fa-solid fa-gamepad"></i><span class="lbl"> OASIS EMU</span>', 1)
+emu = emu.replace('<i class="fa-solid fa-tv"></i> OASIS TV</h1>', '<i class="fa-solid fa-gamepad"></i> OASIS EMU</h1>', 1)
+emu = emu.replace('Watch together, stream your videos, and play retro games with up to 4 players.', 'Play retro games together: one of you loads a game you own, and everyone joins as a player with their own controller (up to 4), or play a 2-player rollback match.', 1)
+k = emu.rindex('</body>')
+emu = emu[:k] + open('/tmp/tv/emu_mode.html', encoding='utf-8').read() + emu[k:]
+assert emu.count('OASIS EMU') == 2 and 'Oasis Emu' in emu
+open('/tmp/tv/out/emu.html', 'w', encoding='utf-8').write(emu)
+print('emu.html', len(emu))
