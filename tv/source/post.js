@@ -186,6 +186,7 @@ function wire() {
   $('btn-games').addEventListener('click', () => gmOpen());
   $('btn-remote').addEventListener('click', toggleScreenPanel);
   $('btn-rg').addEventListener('click', rgOpen); $('rg-x').addEventListener('click', rgClose);
+  $('tv-max-x').addEventListener('click', () => { document.body.classList.remove('tv-max'); window.dispatchEvent(new Event('resize')); });
   $('btn-full').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); });
   $('btn-copy').addEventListener('click', () => { const u = location.href; (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => sysChat('Invite link copied.'), () => sysChat('Copy this link: ' + u)); });
   $('chat-form').addEventListener('submit', (e) => { e.preventDefault(); const t = $('chat-input').value.trim().slice(0, 300); if (!t || !net) return; $('chat-input').value = ''; addChat(me.name, t, '#7df0c0'); net.send({ t: 'chat', text: t }); });

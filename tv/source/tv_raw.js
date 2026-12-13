@@ -105,10 +105,15 @@
         async function tamAttach(v, ch) {
             const why = [];
             const fail = () => { if (screenFrame !== v) return; const d = why.length ? ' (' + why.slice(-2).join('; ') + ')' : '';
-                if (IN_APP) { setScreenNote(`${TAM_CH[ch]} isn't answering right now${d}. Try another channel, or try again in a minute.`); return; }
+                if (IN_APP) { const msg = `${TAM_CH[ch]} isn't answering right now${d}. Try another channel, or try again in a minute.`; setScreenNote(msg); try { sysChat(msg); } catch (x) { /* chat */ } return; }
                 // a web browser can't load these channels: show the channel's own website instead of a black screen
-                const f = document.createElement('iframe'); f.setAttribute('allow', 'autoplay; fullscreen; encrypted-media'); f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-                f.style.cssText = 'width:1280px;height:720px;border:0;display:block;background:#000;'; f.src = 'https://www.toonamiaftermath.com/';
+                // (their website refuses to be shown inside another page, so offer a button that opens it in its own tab)
+                const f = document.createElement('div');
+                f.style.cssText = 'pointer-events:auto;width:1280px;height:720px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;background:radial-gradient(circle at 50% 40%,#1e293b,#020617);color:#e2e8f0;font:600 34px system-ui,sans-serif;text-align:center;padding:60px;box-sizing:border-box;';
+                f.innerHTML = '<div style="font-size:64px">\ud83d\udcfa</div><div></div><div style="font-size:24px;font-weight:400;opacity:.8;max-width:900px"></div><a target="_blank" rel="noopener" style="padding:18px 40px;border-radius:16px;background:#f97316;color:#fff;text-decoration:none;font-size:30px">Open Toonami Aftermath</a>';
+                f.children[1].textContent = TAM_CH[ch] + ' is on for the room';
+                f.children[2].textContent = "Web browsers can't play this channel inside the TV. Tap the button to watch it in its own tab, or use the Oasis TV Android app to watch it right here with everyone.";
+                f.children[3].href = 'https://www.toonamiaftermath.com/';
                 if (v.parentNode) { v.parentNode.replaceChild(f, v); if (v.__hls) { try { v.__hls.destroy(); } catch (x) { /* gone */ } } screenFrame = f; }
                 setScreenNote(`Web browsers can't play the live channels directly${d}, so this is the Toonami Aftermath website (pick the channel on it yourself). To watch in sync with the room, use the Oasis TV Android app.`); };
             let Hls; try { Hls = await loadHls(); } catch (e) { why.push('player did not load'); fail(); return; }
@@ -126,29 +131,45 @@
                     h.on(Hls.Events.FRAG_BUFFERED, () => done(true));
                     h.on(Hls.Events.ERROR, (e, d) => {
                         if (!d.fatal) return;
-                        if (!settled) { why.push((d.details || 'error') + (d.response && d.response.code ? ' ' + d.response.code : '')); h.destroy(); done(false); return; }
+                        if (!settled) { why.push((d.details || 'error') + (d.response && d.response.code ? ' ' + d.response.code : '') + (d.response && d.response.text ? ' ' + String(d.response.text).slice(0, 80) : '')); h.destroy(); done(false); return; }
                         if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { try { h.recoverMediaError(); } catch (x) { /* gone */ } } else setTimeout(() => { try { h.startLoad(); } catch (x) { /* gone */ } }, 2000);
                     });
                     v.__hls = h; h.loadSource(url); h.attachMedia(v);
                 });
-                if (ok) { if (screenFrame === v) { setScreenNote(`Everyone in the room is on ${TAM_CH[ch]}. Pick another channel to switch everyone.`); v.play().catch(() => { v.muted = true; screenState.muted = true; v.play().catch(() => {}); renderScreenPanel(); }); } return; }
+                if (ok) { if (screenFrame === v) { setScreenNote(`Everyone in the room is on ${TAM_CH[ch]}. Pick another channel to switch everyone.`); v.play().catch(() => { v.muted = true; screenState.muted = true; v.play().catch(() => {}); renderScreenPanel(); }); setTimeout(() => tamRelay(v, ch), 800); } return; }
                 v.__hls = null;
             }
             fail();
         }
+        // whoever tuned the channel from the app also streams their picture to the room, so friends in a web browser (who can't play the channel) see it too, in sync
+        function tamRelay(v, ch) {
+            const s = screenState.shared;
+            if (!IN_APP || !net || !peers.size || screenFrame !== v || !s || s.kind !== 'tam' || s.by) return;
+            let st = null; try { st = v.captureStream ? v.captureStream() : null; } catch (e) { st = null; }
+            if (!st || !st.getVideoTracks().length) { setTimeout(() => { if (screenFrame === v && VS.el !== v) tamRelay(v, ch); }, 1500); return; }
+            if (VS.stream) vsDrop();
+            VS.stream = st; VS.el = v; VS.tab = false; VS.relay = true; VS.name = TAM_CH[ch]; VS.announced = true; VS.note = '';
+            if (!VS.timer) VS.timer = setInterval(vsTick, 2000);
+            vsTick();
+            setTimeout(() => { if (VS.el === v) sysChat(`Sharing ${TAM_CH[ch]} with ${VS.sent.size} of ${peers.size} in the room${VS.sent.size < peers.size ? ' (the others have no direct connection to you)' : ''}.`); }, 5000);
+        }
         function tamTune(ch) { if (!TAM_CH[ch]) return; showSource({ kind: 'tam', ch }); }
-        const isShared = (s) => (s.kind === 'yt' || s.kind === 'vdo' || s.kind === 'tam');          // (web pages are never pushed to other people's TVs: they would each load their own copy)
+        // clock-synced channel sites that refuse to be shown inside the TV: the room shares the channel number, and everyone opens the site on that channel (their shared clock keeps it in sync)
+        const SITES = { spelunkr: { name: 'Spelunkr', url: 'https://spelunkr.tv/', chans: 40, icon: '\ud83d\udcfc', note: 'Retro cable TV from forgotten VHS tapes. Every channel runs on one shared clock, so everyone on the same channel sees the same moment.' } };
+        function siteTune(site, ch) { const S = SITES[site]; if (!S) return; showSource({ kind: 'site', site, ch: clamp(ch | 0 || 1, 1, S.chans) }); }
+        const isShared = (s) => (s.kind === 'yt' || s.kind === 'vdo' || s.kind === 'tam' || s.kind === 'site');          // (web pages are never pushed to other people's TVs: they would each load their own copy)
         // what arrives from the network: only shared kinds, every field re-validated, rebuilt from scratch
         function sanitizeShared(m) {
             if (!m || typeof m !== 'object') return null;
             const kind = m.kind === undefined ? 'yt' : m.kind;
             if (kind === 'yt') return typeof m.id === 'string' && YT_ID.test(m.id) ? { kind, id: m.id, start: Number.isFinite(m.start) ? clamp(m.start, 0, 86400) : 0 } : null;
             if (kind === 'vdo') return sanitizeVdo(m);
+            if (kind === 'site') return typeof m.site === 'string' && Object.prototype.hasOwnProperty.call(SITES, m.site) && (m.ch | 0) >= 1 && (m.ch | 0) <= SITES[m.site].chans ? { kind, site: m.site, ch: m.ch | 0 } : null;
             if (kind === 'tam') return typeof m.ch === 'string' && Object.prototype.hasOwnProperty.call(TAM_CH, m.ch) ? { kind, ch: m.ch } : null;
             if (kind === 'web') return typeof m.url === 'string' && m.url.length < 300 && webShareOk(m.url) ? { kind, url: new URL(m.url).href } : null;
             return null;
         }
-        const wireOf = (s) => (s.kind === 'game' ? null : s.kind === 'tam' ? { kind: 'tam', ch: s.ch } : s.kind === 'web' ? { kind: 'web', url: s.url } : s.kind === 'yt' ? { kind: 'yt', id: s.id, start: Math.floor(screenOffsetNow(s)), tn: tvTent() ? String(TN.inst) : undefined } : { kind: 'vdo', view: s.view, room: s.room, password: s.password, scene: s.scene, tn: tvTent() ? String(TN.inst) : undefined });
+        const wireOf = (s) => (s.kind === 'game' ? null : s.kind === 'site' ? { kind: 'site', site: s.site, ch: s.ch } : s.kind === 'tam' ? { kind: 'tam', ch: s.ch } : s.kind === 'web' ? { kind: 'web', url: s.url } : s.kind === 'yt' ? { kind: 'yt', id: s.id, start: Math.floor(screenOffsetNow(s)), tn: tvTent() ? String(TN.inst) : undefined } : { kind: 'vdo', view: s.view, room: s.room, password: s.password, scene: s.scene, tn: tvTent() ? String(TN.inst) : undefined });
         const screenOffsetNow = (s) => (s.start || 0) + (Date.now() - s.at) / 1000;
         // The id is validated against a strict pattern before it ever reaches a URL.
         function ytEmbedUrl(id, start) {
@@ -171,6 +192,7 @@
             if (s.kind === 'vdo') return 'vdo.ninja \u00b7 ' + (s.view ? 'view ' + s.view : 'room ' + s.room + (s.scene !== null ? ' (scene)' : ''));
             if (s.kind === 'game') return 'Retro game \u00b7 ' + s.name + ' (' + (EMU_SYS[s.sys] || '') + ')';
             if (s.kind === 'vshare') return 'Video \u00b7 ' + s.name;
+            if (s.kind === 'site') return (SITES[s.site] || {}).name + ' \u00b7 channel ' + s.ch;
             if (s.kind === 'tam') return 'Live channel \u00b7 ' + (TAM_CH[s.ch] || s.ch);
             if (s.kind === 'file') return s.name + (screenState.queue.length > 1 ? `  (${screenState.qi + 1} of ${screenState.queue.length})` : '');
             try { return (s.kind === 'video' ? 'Video \u00b7 ' : 'Web page \u00b7 ') + new URL(s.url).host; } catch (e) { return s.url; }
@@ -213,7 +235,7 @@
         }
         function disposeFrame() {
             if (!screenFrame) return;
-            if (screenFrame === VS.el) vsDrop();
+            if (screenFrame === VS.el) { vsDrop(); if (VS.relay) { VS.relay = false; vsOff(); } }
             if (screenFrame.__hls) { try { screenFrame.__hls.destroy(); } catch (e) { /* gone */ } screenFrame.__hls = null; }
             if (screenFrame.tagName === 'VIDEO') { screenFrame.pause(); screenFrame.srcObject = null; screenFrame.removeAttribute('src'); screenFrame.load(); } else screenFrame.src = 'about:blank';
             screenFrame.remove();
@@ -336,6 +358,18 @@
                 const st = VS.streams.get(src.host); if (st) v.srcObject = st;
                 return v;
             }
+            if (src.kind === 'site') {
+                const S = SITES[src.site], mine = !(screenState.shared && screenState.shared.kind === 'site' && screenState.shared.by);
+                const f = document.createElement('div');
+                f.style.cssText = 'pointer-events:auto;width:1280px;height:720px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;background:radial-gradient(circle at 50% 35%,#3b1d4a,#0a0614);color:#f5e9ff;font:600 34px system-ui,sans-serif;text-align:center;padding:60px;box-sizing:border-box;';
+                f.innerHTML = '<div style="font-size:60px"></div><div style="font-size:30px;opacity:.85"></div><div style="display:flex;align-items:center;gap:28px"><button data-d="-1" style="font-size:44px;width:84px;height:84px;border-radius:50%;border:0;background:#ffffff1f;color:#fff;cursor:pointer">\u25c0</button><div style="font:800 96px system-ui;letter-spacing:2px;min-width:240px"></div><button data-d="1" style="font-size:44px;width:84px;height:84px;border-radius:50%;border:0;background:#ffffff1f;color:#fff;cursor:pointer">\u25b6</button></div><div style="font-size:22px;font-weight:400;opacity:.8;max-width:980px"></div><a target="_blank" rel="noopener" style="padding:18px 40px;border-radius:16px;background:#a855f7;color:#fff;text-decoration:none;font-size:30px"></a>';
+                f.children[0].textContent = S.icon; f.children[1].textContent = S.name + ' \u00b7 the room is on';
+                f.children[2].children[1].textContent = 'CH ' + String(src.ch).padStart(2, '0');
+                f.children[3].textContent = S.note + (mine ? ' Use the arrows to change the channel for everyone.' : ' Whoever put it on picks the channel.') + " The site can't be shown inside the TV, so open it and turn its dial to the same channel.";
+                f.children[4].textContent = 'Open ' + S.name + ' (channel ' + src.ch + ')'; f.children[4].href = S.url;
+                for (const bt of f.querySelectorAll('button[data-d]')) { if (!mine) bt.style.visibility = 'hidden'; bt.addEventListener('click', () => { let c = src.ch + (+bt.dataset.d); if (c < 1) c = S.chans; if (c > S.chans) c = 1; siteTune(src.site, c); }); }
+                return f;
+            }
             if (src.kind === 'tam') {
                 const v = document.createElement('video');
                 v.autoplay = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.muted = screenState.muted; v.volume = clamp(screenState.volume / 100, 0, 1);
@@ -420,7 +454,9 @@
             else if (!screenState.local) screenState.muted = true;      // somebody else's video starts muted (browsers need a click before sound)
             applyScreen();
             screenApplyAudio();
-            if (!quiet) {
+            // flipping channels: announce only the first switch, not every channel
+            const annKey = src.kind + '|' + (from || ''), zap = (src.kind === 'site' || src.kind === 'tam') && window.__tvAnn && window.__tvAnn.k === annKey && Date.now() - window.__tvAnn.t < 60000; window.__tvAnn = { k: annKey, t: Date.now() };
+            if (!quiet && !zap) {
                 if (!from) sysChat(isShared(src) ? (tvTent() ? 'You put something on the tent TV for everyone inside.' : 'You put something on the Central TV for everyone.') : 'Playing on the Central TV for you only.');
                 else sysChat(screenState.local ? `${from} put something on the Central TV. Stop your own video to watch along.` : `${from} put something on the Central TV. Press F near it to unmute.`);
             }
@@ -493,6 +529,9 @@
 
         // ---- full screen: the player element leaves the 3D scene and fills the window (and its own controls work) ----
         function tvFullscreen() {
+            // inside the Android apps the page already fills the screen; real element full screen there hides the whole page
+            // (the game and the room connection pause behind it), so use the flat full-window view instead
+            if (/OasisTV\//.test(navigator.userAgent)) { const on = document.body.classList.toggle('tv-max'); if (on) closeScreenPanel(); window.dispatchEvent(new Event('resize')); return; }
             const el = cssScreen && cssScreen.element;
             if (!el || !cssScreen.visible || !screenFrame) { setScreenNote('Put something on the TV first.'); return; }
             if (document.fullscreenElement === el) { document.exitFullscreen(); return; }
@@ -592,7 +631,7 @@
             tvTick();
         }
         // ---- bookmarks for the TV browser (saved on this device) ----
-        const TV_MARK_DEFAULTS = [['est', 'Toonami East'], ['pst', 'Toonami West'], ['movies', 'Toonami Movies'], ['snick-est', 'Snick East'], ['mtv97', 'MTV97']].map(([ch, label]) => ({ label: '\ud83d\udcfa ' + label, raw: 'tam:' + ch, fixed: 1, tam: ch }));
+        const TV_MARK_DEFAULTS = [{ label: '\ud83d\udcfc Spelunkr', raw: 'site:spelunkr', fixed: 1, site: 'spelunkr' }].concat([['est', 'Toonami East'], ['pst', 'Toonami West'], ['movies', 'Toonami Movies'], ['snick-est', 'Snick East'], ['mtv97', 'MTV97']].map(([ch, label]) => ({ label: '\ud83d\udcfa ' + label, raw: 'tam:' + ch, fixed: 1, tam: ch })));
         const tvMarks = () => { try { const a = JSON.parse(localStorage.getItem('psHomeTvMarks') || '[]'); return Array.isArray(a) ? a.filter((m) => m && typeof m.raw === 'string' && typeof m.label === 'string').slice(0, 12) : []; } catch (e) { return []; } };
         const tvMarksSave = (a) => { try { localStorage.setItem('psHomeTvMarks', JSON.stringify(a.slice(0, 12))); } catch (e) { /* storage unavailable */ } };
         const tvCurrentUrl = () => { const src = activeSrc(); if (src && src.kind === 'web') return src.url; if (src && src.kind === 'yt') return 'https://www.youtube.com/watch?v=' + src.id; if (src && src.kind === 'video') return src.url; return ''; };
@@ -604,7 +643,7 @@
         }
         function renderTvMarks() {
             const box = $('tv-marks'); if (!box) return;
-            const mk = (m, del) => { try { if (del && ytIsIdLabel(m.label) || del && /video$/.test(m.label) && /youtu/.test(m.raw)) { const ps = parseSource(m.raw); if (ps && ps.kind === 'yt') { const t = ytTitle(ps.id); if (t) m = { ...m, label: t.slice(0, 40) }; else ytFetch(ps.id, null, () => { try { renderTvMarks(); } catch (e) { /* ok */ } }); } } } catch (e) { /* ok */ } const w = document.createElement('span'); w.className = 'inline-flex items-center rounded-md bg-white/10 hover:bg-white/15 overflow-hidden'; const b = document.createElement('button'); b.type = 'button'; b.textContent = m.label; b.title = m.raw; b.className = 'px-2 py-1 text-[11px] text-gray-100 truncate max-w-[10rem]'; b.addEventListener('click', () => { if (m.tam) { tamTune(m.tam); return; } if (m.share) { watchTogether(m.raw); return; } $('screen-url').value = m.raw; playScreenFromInput(); }); w.appendChild(b); if (del) { const x = document.createElement('button'); x.type = 'button'; x.textContent = '\u00d7'; x.title = 'Remove bookmark'; x.className = 'px-1.5 py-1 text-[12px] text-gray-400 hover:text-rose-300'; x.addEventListener('click', () => { tvMarksSave(tvMarks().filter((q) => q.raw !== m.raw)); renderTvMarks(); }); w.appendChild(x); } return w; };
+            const mk = (m, del) => { try { if (del && ytIsIdLabel(m.label) || del && /video$/.test(m.label) && /youtu/.test(m.raw)) { const ps = parseSource(m.raw); if (ps && ps.kind === 'yt') { const t = ytTitle(ps.id); if (t) m = { ...m, label: t.slice(0, 40) }; else ytFetch(ps.id, null, () => { try { renderTvMarks(); } catch (e) { /* ok */ } }); } } } catch (e) { /* ok */ } const w = document.createElement('span'); w.className = 'inline-flex items-center rounded-md bg-white/10 hover:bg-white/15 overflow-hidden'; const b = document.createElement('button'); b.type = 'button'; b.textContent = m.label; b.title = m.raw; b.className = 'px-2 py-1 text-[11px] text-gray-100 truncate max-w-[10rem]'; b.addEventListener('click', () => { if (m.site) { siteTune(m.site, 1); return; } if (m.tam) { tamTune(m.tam); return; } if (m.share) { watchTogether(m.raw); return; } $('screen-url').value = m.raw; playScreenFromInput(); }); w.appendChild(b); if (del) { const x = document.createElement('button'); x.type = 'button'; x.textContent = '\u00d7'; x.title = 'Remove bookmark'; x.className = 'px-1.5 py-1 text-[12px] text-gray-400 hover:text-rose-300'; x.addEventListener('click', () => { tvMarksSave(tvMarks().filter((q) => q.raw !== m.raw)); renderTvMarks(); }); w.appendChild(x); } return w; };
             box.replaceChildren(...TV_MARK_DEFAULTS.map((m) => mk(m, false)), ...tvMarks().map((m) => mk(m, true)));
         }
         function tvMarkAdd() {
@@ -833,14 +872,23 @@
                     try { sd.track.contentHint = 'motion'; } catch (e) { /* unsupported */ }
                     const prm = sd.getParameters();
                     if (!prm.encodings || !prm.encodings.length) prm.encodings = [{}];
-                    prm.encodings[0].maxFramerate = 60; prm.encodings[0].maxBitrate = 8000000;
+                    prm.encodings[0].maxFramerate = 60; prm.encodings[0].maxBitrate = 3500000; prm.encodings[0].priority = 'high'; prm.encodings[0].networkPriority = 'high';
                     prm.degradationPreference = 'maintain-framerate';
                     sd.setParameters(prm).catch(() => {});
                 }
             } catch (e) { /* best effort */ }
         }
         function emuOnPeer(pid) { if (EMU.on && EMU.isHost) { emuBroadcast(pid); emuAddStreamTo(pid); } }
+        // lowest latency on the receiving side: play frames as soon as they arrive instead of buffering them for smoothness
+        function emuTuneReceiver(pid) {
+            try {
+                const l = net && net.links.find((x) => x.peers.has(pid) && x.room.addStream); const pc = l && l.room.getPeers && l.room.getPeers()[pid];
+                if (!pc || !pc.getReceivers) return;
+                for (const r of pc.getReceivers()) { try { r.playoutDelayHint = 0; } catch (e) { /* older browser */ } try { r.jitterBufferTarget = 0; } catch (e) { /* older browser */ } }
+            } catch (e) { /* best effort */ }
+        }
         function emuOnStream(stream, pid) {
+            for (const ms of [0, 500, 2000, 6000]) setTimeout(() => emuTuneReceiver(pid), ms);
             EMU.streams.set(pid, stream);
             if (EMU.on && !EMU.isHost && EMU.host === pid) { EMU.stream = stream; emuAttach(); }
         }
@@ -980,7 +1028,7 @@
         function emuKeyDown(e) {
             if (!EMU.playing || isTyping(e)) return;
             e.preventDefault(); e.stopImmediatePropagation();
-            if (e.code === 'Escape') { emuSetPlaying(false); return; }
+            if (e.code === 'Escape') { if (document.fullscreenElement || document.webkitFullscreenElement || tvTheaterOn) return; if (document.body.classList.contains('tv-max')) { document.body.classList.remove('tv-max'); window.dispatchEvent(new Event('resize')); return; } emuSetPlaying(false); return; }      // Esc that leaves full screen should not also take you off the controls
             if (EMU_KEYS[e.code] !== undefined && !e.repeat) { EMU.kb.add(e.code); emuPush(); }
         }
         function emuKeyUp(e) {

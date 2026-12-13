@@ -17,6 +17,9 @@
   .tv-surface:fullscreen, .tv-surface:fullscreen *, .tv-surface:-webkit-full-screen * { pointer-events: auto !important; }
   .tv-surface:fullscreen > iframe, .tv-surface:fullscreen > video, .tv-surface:-webkit-full-screen > iframe, .tv-surface:-webkit-full-screen > video { width: 100% !important; height: 100% !important; }
   .tv-surface > iframe, .tv-surface > video { width: 1280px; height: 720px; border: 0; background: #000; }
+  /* app full screen: the TV fills the whole window (the Android apps can't use real element full screen without pausing the page) */
+  body.tv-max #topbar, body.tv-max #chat-panel { display: none !important; } body.tv-max #tv-stage { top: 0 !important; }
+  #tv-max-x { position: fixed; top: 10px; right: 10px; z-index: 60; display: none; background: rgba(0,0,0,.55); color: #fff; border-radius: 999px; padding: 8px 14px; font: 700 13px system-ui; } body.tv-max #tv-max-x { display: block; }
   #tv-stage { position: fixed; left: 0; right: 0; top: 46px; bottom: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, #0b1426, #05080f 70%); }
   #screen-panel { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 40; }
   #chat-panel { position: fixed; left: .75rem; bottom: .75rem; width: min(22rem, 90vw); z-index: 30; background: rgba(8,12,20,.72); border: 1px solid rgba(255,255,255,.1); border-radius: 10px; }
@@ -187,7 +190,7 @@
   <span id="hud-stats" style="display:inline-flex;gap:8px;align-items:center;font:600 12px system-ui;color:#fde68a;background:#ffffff14;border-radius:999px;padding:5px 11px;white-space:nowrap"><span id="hud-lv-n">Lv 1</span><span style="opacity:.4">|</span><span><span id="hud-gil-n">0</span><span class="lbl"> Gil</span></span></span><button id="btn-games" type="button" title="Triple Triad and Connect 4">🎴<span class="lbl"> Games</span></button><button id="btn-rg" type="button" title="Retro-Gift">🎁<span class="lbl"> Retro-Gift</span></button>
   <button id="btn-full" type="button"><i class="fa-solid fa-maximize"></i></button>
 </div>
-<div id="tv-stage"></div>
+<div id="tv-stage"></div><button id="tv-max-x" type="button">✕ Exit full screen</button>
 <div id="chat-panel"><div id="chat-feed" class="custom-scrollbar"></div><form id="chat-form" autocomplete="off"><input id="chat-input" type="text" placeholder="Say something…" maxlength="300"></form></div>
 <div id="rg-pane"><div style="flex:none;display:flex;align-items:center;gap:10px;padding:6px 12px;background:rgba(10,14,28,.96);border-bottom:1px solid rgba(255,255,255,.14);color:#e9eefb;font:600 14px system-ui,sans-serif"><span style="font-size:18px">🎁</span> Retro-Gift <span style="opacity:.6;font-weight:400;font-size:12px">&middot; friends are the people in this room</span><span style="flex:1"></span><button id="rg-x" type="button" style="background:rgba(255,255,255,.12);color:#fff;border:0;border-radius:8px;padding:5px 12px;cursor:pointer">Close</button></div></div>
 <div id="lobby">
@@ -1155,6 +1158,9 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
 
         // ---- full screen: the player element leaves the 3D scene and fills the window (and its own controls work) ----
         function tvFullscreen() {
+            // inside the Android apps the page already fills the screen; real element full screen there hides the whole page
+            // (the game and the room connection pause behind it), so use the flat full-window view instead
+            if (/OasisTV\//.test(navigator.userAgent)) { const on = document.body.classList.toggle('tv-max'); if (on) closeScreenPanel(); window.dispatchEvent(new Event('resize')); return; }
             const el = cssScreen && cssScreen.element;
             if (!el || !cssScreen.visible || !screenFrame) { setScreenNote('Put something on the TV first.'); return; }
             if (document.fullscreenElement === el) { document.exitFullscreen(); return; }
@@ -1496,14 +1502,23 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
                     try { sd.track.contentHint = 'motion'; } catch (e) { /* unsupported */ }
                     const prm = sd.getParameters();
                     if (!prm.encodings || !prm.encodings.length) prm.encodings = [{}];
-                    prm.encodings[0].maxFramerate = 60; prm.encodings[0].maxBitrate = 8000000;
+                    prm.encodings[0].maxFramerate = 60; prm.encodings[0].maxBitrate = 3500000; prm.encodings[0].priority = 'high'; prm.encodings[0].networkPriority = 'high';
                     prm.degradationPreference = 'maintain-framerate';
                     sd.setParameters(prm).catch(() => {});
                 }
             } catch (e) { /* best effort */ }
         }
         function emuOnPeer(pid) { if (EMU.on && EMU.isHost) { emuBroadcast(pid); emuAddStreamTo(pid); } }
+        // lowest latency on the receiving side: play frames as soon as they arrive instead of buffering them for smoothness
+        function emuTuneReceiver(pid) {
+            try {
+                const l = net && net.links.find((x) => x.peers.has(pid) && x.room.addStream); const pc = l && l.room.getPeers && l.room.getPeers()[pid];
+                if (!pc || !pc.getReceivers) return;
+                for (const r of pc.getReceivers()) { try { r.playoutDelayHint = 0; } catch (e) { /* older browser */ } try { r.jitterBufferTarget = 0; } catch (e) { /* older browser */ } }
+            } catch (e) { /* best effort */ }
+        }
         function emuOnStream(stream, pid) {
+            for (const ms of [0, 500, 2000, 6000]) setTimeout(() => emuTuneReceiver(pid), ms);
             EMU.streams.set(pid, stream);
             if (EMU.on && !EMU.isHost && EMU.host === pid) { EMU.stream = stream; emuAttach(); }
         }
@@ -1643,7 +1658,7 @@ const SCREEN = { x: 0, z: 0, hintShown: false, volAt: 0, sentVol: -1, tickAt: 0,
         function emuKeyDown(e) {
             if (!EMU.playing || isTyping(e)) return;
             e.preventDefault(); e.stopImmediatePropagation();
-            if (e.code === 'Escape') { emuSetPlaying(false); return; }
+            if (e.code === 'Escape') { if (document.fullscreenElement || document.webkitFullscreenElement || tvTheaterOn) return; if (document.body.classList.contains('tv-max')) { document.body.classList.remove('tv-max'); window.dispatchEvent(new Event('resize')); return; } emuSetPlaying(false); return; }      // Esc that leaves full screen should not also take you off the controls
             if (EMU_KEYS[e.code] !== undefined && !e.repeat) { EMU.kb.add(e.code); emuPush(); }
         }
         function emuKeyUp(e) {
@@ -3325,6 +3340,7 @@ function wire() {
   $('btn-games').addEventListener('click', () => gmOpen());
   $('btn-remote').addEventListener('click', toggleScreenPanel);
   $('btn-rg').addEventListener('click', rgOpen); $('rg-x').addEventListener('click', rgClose);
+  $('tv-max-x').addEventListener('click', () => { document.body.classList.remove('tv-max'); window.dispatchEvent(new Event('resize')); });
   $('btn-full').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); });
   $('btn-copy').addEventListener('click', () => { const u = location.href; (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => sysChat('Invite link copied.'), () => sysChat('Copy this link: ' + u)); });
   $('chat-form').addEventListener('submit', (e) => { e.preventDefault(); const t = $('chat-input').value.trim().slice(0, 300); if (!t || !net) return; $('chat-input').value = ''; addChat(me.name, t, '#7df0c0'); net.send({ t: 'chat', text: t }); });
