@@ -2303,7 +2303,7 @@ function procUrl(p, title) { const k = p.id + (p.consoleView ? 'c' : '') + '|' +
 /* ---------- modal ---------- */
 function openModal(content) {
   const back = h('div', { class: 'modal-back' }); const box = h('div', { class: 'modal-box' }, content); back.append(box);
-  const api = { close: () => { back.remove(); if (api.onClose) api.onClose(); }, box };
+  const api = { close: () => { if (api.closed) return; api.closed = true; back.remove(); const oc = api.onClose; if (oc) setTimeout(oc, 0); }, box };      // onClose runs after the button's own result
   back.addEventListener('pointerdown', e => { if (e.target === back) api.close(); }); $('modal-root').appendChild(back); return api;
 }
 function btn(label, cls, fn) { return h('button', { class: 'pixel-btn px-4 py-2 rounded-xl text-xs font-bold ' + cls, onclick: fn, type: 'button' }, label); }
@@ -3246,6 +3246,7 @@ function initGlobal() {
    present under their tree; unwrapping asks for the file from SwissTransfer.
    ========================================================================== */
 const ST_PAGE = 'https://kasume-the-legend.github.io/Oasis/gift/';
+window.__giftLink = /[#&]g=/.test(location.hash || '');
 function stOk(u) { try { const x = new URL(String(u)); return x.protocol === 'https:' && /(^|\.)swisstransfer\.com$/i.test(x.hostname) && !x.username && !x.password && String(u).length < 400; } catch (e) { return false; } }
 const b64u = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = s => decodeURIComponent(escape(atob(String(s).replace(/-/g, '+').replace(/_/g, '/'))));
@@ -3267,51 +3268,90 @@ async function stSaveFile(file) {
   try { if (navigator.canShare && /Android|iPhone|iPad/i.test(navigator.userAgent) && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: file.name }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
   downloadBlob(file, file.name);
 }
+// pull a SwissTransfer download link out of whatever was pasted (the link itself, or SwissTransfer's whole message)
+function stFind(text) { const m = /https:\/\/(?:www\.)?swisstransfer\.com\/[^\s"'<>)\]]+/i.exec(String(text || '')); return m && stOk(m[0]) ? m[0].replace(/[.,;!?]+$/, '') : null; }
+async function stShareTag(rec) {
+  const link = stTag(rec);
+  try { if (navigator.share) { await navigator.share({ title: 'A game gift for you 🎁', text: 'I put a present under your tree! Open this link to see it:', url: link }); return true; } } catch (e) { if (e && e.name === 'AbortError') return false; }
+  try { await navigator.clipboard.writeText(link); toast('Gift link copied. Paste it to your friend.', 'ok'); return true; } catch (e) { prompt('Copy this gift link and send it to your friend:', link); return true; }
+}
 function stSend(rec) {
-  const inp = h('input', { class: 'inp', placeholder: 'https://www.swisstransfer.com/d/…', value: rec.st || '' });
+  const inApp = !!(window.OasisApp && OasisApp.shareBegin);
+  const inp = h('input', { class: 'inp', placeholder: 'or paste the SwissTransfer link here', value: rec.st || '' });
   const out = h('div', { class: 'space-y-2' });
+  const setLink = async (v) => {
+    const u = stFind(v); if (!u) { toast('I couldn\'t find a SwissTransfer link there. Copy the link SwissTransfer shows after "Transfer", then try again.', 'err'); return false; }
+    rec.st = u; inp.value = u; await persist('gifts', rec); showTag(); if (S.tab === 'vault') renderVault(); return true;
+  };
   const showTag = () => {
     const link = stTag(rec); out.innerHTML = '';
-    const shareTag = async () => { try { if (navigator.share) { await navigator.share({ title: 'A game gift for you 🎁', text: 'I put a present under your tree! Open this link to see it:', url: link }); return; } } catch (e) { if (e && e.name === 'AbortError') return; } try { await navigator.clipboard.writeText(link); toast('Gift link copied. Send it to your friend.', 'ok'); } catch (e) { prompt('Copy this gift link:', link); } };
     const online = (NET.friends || []).filter(f => NET.online && NET.online.has(lcn(f.name)));
-    out.append(h('div', { class: 'text-xs text-cozyGreen font-bold' }, '✓ Gift tag ready. Your friend opens this link to find the present under their tree.'),
+    out.append(h('div', { class: 'text-sm text-cozyGreen font-bold' }, '✓ Ready! Send your friend the gift link. Opening it puts the present under their tree.'),
       h('input', { class: 'inp text-xs', readonly: '', value: link, onclick: e => e.target.select() }),
-      h('div', { class: 'flex flex-wrap gap-2' }, btn('📤 Share gift link', 'bg-cozyGreen text-white', shareTag),
+      h('div', { class: 'flex flex-wrap gap-2' }, btn('📤 Send gift link', 'bg-cozyGreen text-white', () => stShareTag(rec)),
         ...online.map(f => btn('🎄 Put under ' + f.name + '\'s tree', 'bg-retroBg', async () => { const n = await netOffer(rec, f.name); toast(n > 0 ? 'Placed under ' + f.name + '\'s tree.' : 'Could not reach ' + f.name + '.', n > 0 ? 'ok' : 'err'); }))));
   };
+  const step = (n, title, ...kids) => h('div', { class: 'rounded-xl border-2 border-black bg-retroBg/60 p-3 space-y-2' }, h('div', { class: 'text-sm font-bold' }, h('span', { class: 'text-cozyGold mr-1' }, n), title), ...kids);
   const m = openModal(h('div', { class: 'space-y-3', style: 'width:min(520px,92vw)' },
     h('h3', { class: 'font-pixel text-sm text-cozyGold' }, '✉️ Send "' + rec.meta.title + '" with SwissTransfer'),
-    h('p', { class: 'text-xs text-gray-300' }, 'Your friend doesn\'t need to be online at the same time, and big games are fine (up to 50 GB). Only send games you own.'),
-    h('div', { class: 'text-sm font-bold' }, '1. Save the gift file'),
-    btn('💾 Save ' + (rec.fileName || 'the gift file'), 'bg-retroBg', async () => { const f = await resolveFile(rec); if (f) await stSaveFile(f); }),
-    h('div', { class: 'text-sm font-bold' }, '2. Upload it on SwissTransfer'),
-    h('p', { class: 'text-xs text-gray-400' }, 'Choose "Link" (not email), add just this one .romgift file, and send. Copy the download link it gives you.'),
-    btn('🇨🇭 Open SwissTransfer', 'bg-retroBg', () => window.open('https://www.swisstransfer.com/', '_blank', 'noopener')),
-    h('div', { class: 'text-sm font-bold' }, '3. Paste the SwissTransfer link'),
-    h('div', { class: 'flex gap-2' }, inp, btn('Make gift tag', 'bg-cozyRed text-white', async () => {
-      const v = inp.value.trim(); if (!stOk(v)) { toast('That doesn\'t look like a SwissTransfer link (it should start with https://www.swisstransfer.com/).', 'err'); return; }
-      rec.st = v; await persist('gifts', rec); showTag(); if (S.tab === 'vault') renderVault();
-    })),
+    h('p', { class: 'text-xs text-gray-300' }, 'Free, up to 50 GB, and your friend can open it any time, even when you\'re offline. Only send games you own.'),
+    step('1', inApp ? 'Hand the gift to SwissTransfer' : 'Upload the gift on SwissTransfer',
+      btn(inApp ? '📤 Share gift file (pick SwissTransfer)' : '🚀 Save gift file + open SwissTransfer', 'bg-cozyRed text-white w-full', async () => {
+        if (!inApp) window.open('https://www.swisstransfer.com/', '_blank', 'noopener');      // open first, while the tap still counts
+        const f = await resolveFile(rec); if (f) await stSaveFile(f);
+      }),
+      h('p', { class: 'text-xs text-gray-400' }, inApp ? 'In the SwissTransfer app choose "Link", then send and copy the link.' : 'On SwissTransfer: pick "Link", add the gift file you just saved, type your email (SwissTransfer asks for it), press Transfer, then copy the link.')),
+    step('2', 'Bring the link back',
+      btn('📋 Paste SwissTransfer link', 'bg-cozyGreen text-white w-full', async () => {
+        let t = ''; try { t = await navigator.clipboard.readText(); } catch (e) { toast('Paste the link into the box below.', 'err'); inp.focus(); return; }
+        await setLink(t);
+      }),
+      h('div', { class: 'flex gap-2' }, inp, btn('OK', 'bg-retroBg', () => setLink(inp.value)))),
     out, h('div', { class: 'flex justify-end' }, btn('Close', 'bg-retroBg', () => m.close()))));
+  inp.addEventListener('paste', () => setTimeout(() => { if (stFind(inp.value)) setLink(inp.value); }, 0));
   if (rec.st) showTag();
+}
+// a SwissTransfer download can come as a .zip: take the gift out of it (stored or deflated entries)
+async function stUnzip(file) {
+  const tail = new DataView(await file.slice(Math.max(0, file.size - 65557)).arrayBuffer()); let e = -1;
+  for (let i = tail.byteLength - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('That zip file is damaged.');
+  const n = tail.getUint16(e + 10, true), cdOff = tail.getUint32(e + 16, true), cdSize = tail.getUint32(e + 12, true);
+  const cd = new DataView(await file.slice(cdOff, cdOff + cdSize).arrayBuffer()); let o = 0;
+  for (let k = 0; k < n; k++) {
+    const meth = cd.getUint16(o + 10, true), csize = cd.getUint32(o + 20, true), nl = cd.getUint16(o + 28, true), xl = cd.getUint16(o + 30, true), cl = cd.getUint16(o + 32, true), lho = cd.getUint32(o + 42, true);
+    const name = new TextDecoder().decode(new Uint8Array(cd.buffer, cd.byteOffset + o + 46, nl)); o += 46 + nl + xl + cl;
+    if (!/\.romgift$/i.test(name)) continue;
+    const lh = new DataView(await file.slice(lho, lho + 30).arrayBuffer()), start = lho + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+    let blob = file.slice(start, start + csize);
+    if (meth === 8) blob = await new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob(); else if (meth !== 0) throw new Error('That zip uses a packing I can\'t open. Unzip it first.');
+    return new File([blob], name.split('/').pop());
+  }
+  throw new Error('There is no gift file inside that zip.');
 }
 function stReceive(rec) {
   return new Promise(res => {
     let done = false; const fin = f => { if (done) return; done = true; m.close(); res(f); };
+    const take = async (f) => {
+      if (!f) return;
+      try { if (/\.zip$/i.test(f.name) || f.type === 'application/zip') f = await stUnzip(f);
+        const g = await parseGift(f); if (g.meta.id !== rec.id) { toast('That file is a different gift. Use the one from this SwissTransfer link.', 'err'); return; }
+        rec.file = f; rec.fileName = f.name; rec.fileSize = f.size; persist('gifts', rec); fin(f); }
+      catch (e) { toast(e.message, 'err'); }
+    };
+    const pick = h('input', { type: 'file', accept: '.romgift,.zip', class: 'hidden', onchange: e => take(e.target.files[0]) });
+    const drop = h('div', { class: 'rounded-xl border-2 border-dashed border-cozyGold p-4 text-center text-xs text-gray-300 cursor-pointer', onclick: () => pick.click() }, '📂 Tap to choose the downloaded file, or drop it here', pick);
+    drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('bg-retroBg'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('bg-retroBg'));
+    drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('bg-retroBg'); take(e.dataTransfer.files[0]); });
     const m = openModal(h('div', { class: 'space-y-3', style: 'width:min(500px,92vw)' },
       h('h3', { class: 'font-pixel text-sm text-cozyGold' }, '🎁 A gift from ' + (rec.meta.from || 'a friend')),
-      h('p', { class: 'text-xs text-gray-300' }, 'This present is waiting on SwissTransfer. Grab it there, then hand it to me and I\'ll unwrap it.'),
-      h('div', { class: 'text-sm font-bold' }, '1. Download the gift file'),
-      btn('🇨🇭 Open the SwissTransfer link', 'bg-retroBg', () => window.open(rec.st, '_blank', 'noopener')),
-      h('div', { class: 'text-sm font-bold' }, '2. Pick the file you downloaded'),
-      btn('📂 Choose the .romgift file', 'bg-cozyRed text-white', async () => {
-        const got = await pickGiftFiles(false); if (!got.length) return;
-        try { const g = await parseGift(got[0].file); if (g.meta.id !== rec.id) { toast('That file is a different gift. Pick the one from this SwissTransfer link.', 'err'); return; }
-          rec.file = got[0].file; rec.fileName = got[0].file.name; rec.fileSize = got[0].file.size; if (got[0].handle) rec.handle = got[0].handle; persist('gifts', rec); fin(rec.file); }
-        catch (e) { toast(e.message, 'err'); }
-      }),
-      h('p', { class: 'text-[11px] text-gray-500' }, 'SwissTransfer links expire (the sender picks how long). If it has expired, ask them to send it again.'),
+      h('div', { class: 'rounded-xl border-2 border-black bg-retroBg/60 p-3 space-y-2' }, h('div', { class: 'text-sm font-bold' }, h('span', { class: 'text-cozyGold mr-1' }, '1'), 'Download it from SwissTransfer'),
+        btn('⬇️ Open SwissTransfer and download', 'bg-cozyRed text-white w-full', () => window.open(rec.st, '_blank', 'noopener'))),
+      h('div', { class: 'rounded-xl border-2 border-black bg-retroBg/60 p-3 space-y-2' }, h('div', { class: 'text-sm font-bold' }, h('span', { class: 'text-cozyGold mr-1' }, '2'), 'Give me the file and I\'ll unwrap it'), drop),
+      h('p', { class: 'text-[11px] text-gray-500' }, 'It\'s usually in your Downloads. A .zip is fine too. SwissTransfer links expire, so if this one has, ask your friend to send it again.'),
       h('div', { class: 'flex justify-end' }, btn('Later', 'bg-retroBg', () => fin(null)))));
+    m.onClose = () => fin(null);      // tapping outside counts as Later
   });
 }
 // opening a gift tag link: the wrapped present appears under the tree
@@ -3325,6 +3365,7 @@ async function stFromHash() {
   const from = meta.from || 'a friend';
   const rec = { id: meta.id, role: 'received', meta, handle: null, fileName: 'from ' + from, fileSize: Math.max(0, +t.size || 0), status: 'wrapped', addedAt: Date.now(), placed: [], file: null, st: t.st };
   S.gifts.push(rec); await persist('gifts', rec); toast(from + ' put a gift under your tree! 🎁', 'ok'); try { sfx.pop(); } catch (e) {} switchTab('vault');
+  setTimeout(async () => { const f = await stReceive(rec); if (f) startUnwrap(rec); }, 700);      // go straight to getting the file; folders and the unwrap come after
 }
 window.addEventListener('hashchange', () => stFromHash());
 async function init() {
@@ -3387,6 +3428,7 @@ init();
   let asked = false;
   async function firstRun() {
     if (asked) return; asked = true;
+    if (EMBED || window.__giftLink) return;  // (not on a visit from a gift link: the gift comes first)
     if (EMBED) return;                       // inside the Oasis, games are kept in the app itself; a folder can still be picked in the Library tab
     await new Promise(r => setTimeout(r, EMBED ? 1200 : 1000));
     try { if (await kvGet('rgFirst')) return; } catch (e) { return; }
