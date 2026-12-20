@@ -2198,6 +2198,60 @@ function cardsModal() {
 /* ==========================================================================
    APP: storage, gifts, wrapping studio, unwrap stage, shelf, case, reader
    ========================================================================== */
+// ---- Android app: folders through Android's own folder picker (the app's OasisApp.saf* bridge). Behaves like the browser's folder handles, so everything below works unchanged.
+const SAF = (() => {
+  const A = window.OasisApp; if (typeof window.showDirectoryPicker === 'function' || !A || !A.safPick) return null;
+  const chk = r => { if (typeof r === 'string' && r[0] === '!') throw new DOMException(r.slice(1), 'NotAllowedError'); return r; };
+  const nf = n => new DOMException('"' + n + '" was not found', 'NotFoundError');
+  class SafDir {
+    constructor(t, id, name) { this.__saf = 'd'; this.t = t; this.id = id; this.name = name; this.kind = 'directory'; }
+    async queryPermission() { return A.safHas(this.t) ? 'granted' : 'denied'; }
+    async requestPermission() { return A.safHas(this.t) ? 'granted' : 'denied'; }
+    async isSameEntry(o) { return !!o && o.t === this.t && o.id === this.id; }
+    async resolve() { return null; }
+    async _child(n, dir, create) { const r = chk(A.safChild(this.t, this.id, String(n), dir, !!create)); if (r === 'type') throw new DOMException('"' + n + '" is the wrong kind of entry', 'TypeMismatchError'); if (!r) throw nf(n); const o = JSON.parse(r); return dir ? new SafDir(this.t, o.id, o.name) : new SafFile(this.t, o.id, o.name, o.size, o.mod); }
+    getDirectoryHandle(n, o) { return this._child(n, true, o && o.create); }
+    getFileHandle(n, o) { return this._child(n, false, o && o.create); }
+    async removeEntry(n) { if (!A.safRemove(this.t, this.id, String(n))) throw nf(n); }
+    async *entries() { for (const o of JSON.parse(chk(A.safList(this.t, this.id)))) yield [o.name, o.dir ? new SafDir(this.t, o.id, o.name) : new SafFile(this.t, o.id, o.name, o.size, o.mod)]; }
+    async *values() { for await (const [, hd] of this.entries()) yield hd; }
+    async *keys() { for await (const [n] of this.entries()) yield n; }
+    [Symbol.asyncIterator]() { return this.entries(); }
+  }
+  const b64 = u8 => new Promise(res => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.readAsDataURL(new Blob([u8])); });
+  class SafFile {
+    constructor(t, id, name, size, mod) { this.__saf = 'f'; this.t = t; this.id = id; this.name = name; this.size = size || 0; this.mod = mod || 0; this.kind = 'file'; }
+    async queryPermission() { return A.safHas(this.t) ? 'granted' : 'denied'; }
+    async requestPermission() { return A.safHas(this.t) ? 'granted' : 'denied'; }
+    async isSameEntry(o) { return !!o && o.t === this.t && o.id === this.id; }
+    async getFile() {
+      const r = await fetch('https://oasis.saf/f?t=' + encodeURIComponent(this.t) + '&d=' + encodeURIComponent(this.id));
+      if (!r.ok) throw nf(this.name);
+      return new File([await r.blob()], this.name, { lastModified: this.mod || Date.now() });
+    }
+    async createWritable() {
+      const h = A.safOpenWrite(this.t, this.id); if (!h) throw new DOMException('Could not write "' + this.name + '"', 'NotAllowedError');
+      let q = Promise.resolve(), closed = false;
+      const put = async d => {
+        if (d && !(d instanceof Blob) && !ArrayBuffer.isView(d) && !(d instanceof ArrayBuffer) && typeof d === 'object') d = d.data;      // {type:'write', data}
+        const blob = d instanceof Blob ? d : new Blob([d]);
+        for (let o = 0; o < blob.size; o += 786432) { const s = await b64(blob.slice(o, o + 786432)); if (!A.safWrite(h, s)) throw new DOMException('Writing "' + this.name + '" failed (is the storage full?)', 'QuotaExceededError'); }
+      };
+      const fin = () => { if (!closed) { closed = true; A.safClose(h); } };
+      const ws = new WritableStream({ write: c => put(c), close: fin, abort: fin });
+      ws.write = d => (q = q.then(() => put(d)));
+      const nativeClose = ws.close.bind(ws);
+      ws.close = async () => { await q; if (ws.locked) { fin(); return; } return nativeClose(); };
+      return ws;
+    }
+  }
+  const revive = o => !o || typeof o !== 'object' ? o : o.__saf === 'd' ? new SafDir(o.t, o.id, o.name) : o.__saf === 'f' ? new SafFile(o.t, o.id, o.name, o.size, o.mod) : o;
+  let waiting = null;
+  window.__safPicked = (req, j) => { const w = waiting; waiting = null; if (!w) return; if (j && j.t) w.res(new SafDir(j.t, j.id, j.name)); else w.rej(new DOMException('No folder chosen', 'AbortError')); };
+  window.showDirectoryPicker = () => new Promise((res, rej) => { if (waiting) waiting.rej(new DOMException('No folder chosen', 'AbortError')); waiting = { res, rej }; A.safPick(String(Date.now())); });
+  return { revive };
+})();
+const safRevive = o => SAF ? SAF.revive(o) : o;
 const FSA = typeof window.showDirectoryPicker === 'function';
 const $ = id => document.getElementById(id);
 const S = { gifts: [], shelf: [], guides: [], cards: [], libHandle: null, platDirs: {}, preset: 'esde', overrides: {}, muted: false, tab: 'vault' };
@@ -2272,7 +2326,7 @@ async function playOnTv(item) {
 async function saveInternalCopy(item) {
   for (const k of (item.internal || [])) { const rec = await DB.get('files', k.key).catch(() => null); if (rec && rec.blob) { downloadBlob(rec.blob, rec.name); await sleep(300); } }
 }
-async function kvGet(k) { try { const r = await DB.get('kv', k); return r ? r.v : undefined; } catch (e) { return undefined; } }
+async function kvGet(k) { try { const r = await DB.get('kv', k); if (!r) return undefined; let v = safRevive(r.v); if (SAF && v && typeof v === 'object' && !v.__saf && !Array.isArray(v)) for (const key of Object.keys(v)) v[key] = safRevive(v[key]); return v; } catch (e) { return undefined; } }
 async function kvSet(k, v) { try { await DB.put('kv', { k, v }); } catch (e) {} }
 function savePrefs() { kvSet('prefs', { preset: S.preset, overrides: S.overrides, muted: S.muted }); }
 async function persist(store, rec) { try { const { file, ...rest } = rec; await DB.put(store, rest); } catch (e) { try { const { file, handle, ...rest } = rec; await DB.put(store, rest); } catch (e2) {} } }
@@ -2406,7 +2460,7 @@ async function loadAll() {
   $('mute-icon').className = 'fa-solid ' + (S.muted ? 'fa-volume-xmark' : 'fa-volume-high');
   S.libHandle = (await kvGet('lib')) || null; S.platDirs = (await kvGet('platdirs')) || {};
   S.cards = (await kvGet('cards')) || [];
-  try { S.gifts = (await DB.all('gifts')) || []; S.shelf = (await DB.all('shelf')) || []; S.guides = (await DB.all('guides')) || []; } catch (e) {}
+  try { S.gifts = (await DB.all('gifts')) || []; if (SAF) S.gifts.forEach(g => { if (g.handle) g.handle = safRevive(g.handle); }); S.shelf = (await DB.all('shelf')) || []; S.guides = (await DB.all('guides')) || []; } catch (e) {}
 }
 function giftCfgOf(m) { return { paper: m.paper, ribbon: m.ribbon, to: m.to, from: m.from }; }
 function drawGiftThumb(cv, meta, opened, artImg) {
